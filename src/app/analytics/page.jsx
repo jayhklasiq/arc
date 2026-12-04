@@ -1,183 +1,71 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import Sidebar from "@/components/Sidebar";
 import { useAuth } from "@/contexts/AuthContext";
+import { EMPTY_ANALYTICS, buildSchoolAnalytics } from "@/lib/analytics";
+
+// Teachers and students come from MongoDB through the API; attendance is still
+// kept in this browser, so those records are read from storage here.
+const readStored = (key, fallback) => {
+	try {
+		return JSON.parse(localStorage.getItem(key)) ?? fallback;
+	} catch (_error) {
+		return fallback;
+	}
+};
 
 function AnalyticsContent() {
 	const { user } = useAuth();
 	const router = useRouter();
-	const [loading, setLoading] = useState(true);
-	const [analyticsData, setAnalyticsData] = useState({
-		// Student analytics
-		totalStudents: 0,
-		activeStudents: 0,
-		graduatedStudents: 0,
-		transferredStudents: 0,
-		withdrawnStudents: 0,
-		averageStudentAge: 0,
-		studentsPerClass: {},
+	const [isLoading, setIsLoading] = useState(true);
+	const [loadError, setLoadError] = useState("");
+	const [analyticsData, setAnalyticsData] = useState(EMPTY_ANALYTICS);
 
-		// Teacher analytics
-		totalTeachers: 0,
-		activeTeachers: 0,
-		retiredTeachers: 0,
-		resignedTeachers: 0,
-		averageTeacherAge: 0,
-		subjectDistribution: {},
+	// Analytics covers the whole school, so only its administrator sees it.
+	const hasPermission = user?.role === "admin";
 
-		// Attendance analytics
-		teacherAttendanceHistory: [],
-		studentAttendanceHistory: [],
-		attendanceTrends: {},
-		bestAttendanceDay: "",
-		worstAttendanceDay: "",
+	const loadAnalytics = useCallback(async () => {
+		setIsLoading(true);
+		setLoadError("");
 
-		// General analytics
-		enrollmentTrends: [],
-		staffTurnover: 0,
-		studentRetention: 0,
-	});
+		try {
+			const [teachersRes, studentsRes] = await Promise.all([
+				fetch("/api/teachers", { cache: "no-store" }),
+				fetch("/api/students", { cache: "no-store" }),
+			]);
+			const [teachersData, studentsData] = await Promise.all([
+				teachersRes.json().catch(() => ({})),
+				studentsRes.json().catch(() => ({})),
+			]);
 
-	// Check if user has permission to view analytics
-	const hasPermission = user && (user.role === "admin" || user.role === "teacher");
+			if (!teachersRes.ok) {
+				throw new Error(teachersData.message || "Could not load the school's staff.");
+			}
+
+			if (!studentsRes.ok) {
+				throw new Error(studentsData.message || "Could not load the school's students.");
+			}
+
+			setAnalyticsData(
+				buildSchoolAnalytics({
+					teachers: Array.isArray(teachersData.teachers) ? teachersData.teachers : [],
+					students: Array.isArray(studentsData.students) ? studentsData.students : [],
+					attendance: readStored("attendanceRecords", {}),
+				})
+			);
+		} catch (error) {
+			setLoadError(error.message);
+		} finally {
+			setIsLoading(false);
+		}
+	}, []);
 
 	useEffect(() => {
-		if (!hasPermission) {
-			setLoading(false);
-			return;
-		}
-
-		const calculateAnalytics = () => {
-			try {
-				const teachers = JSON.parse(localStorage.getItem("teachers") || "[]");
-				const students = JSON.parse(localStorage.getItem("students") || "[]");
-				const attendanceRecords = JSON.parse(localStorage.getItem("attendanceRecords") || "{}");
-
-				// Student Analytics
-				const totalStudents = students.length;
-				const activeStudents = students.filter((s) => s.studentStatus === "active").length;
-				const graduatedStudents = students.filter((s) => s.studentStatus === "graduated").length;
-				const transferredStudents = students.filter((s) => s.studentStatus === "transferred").length;
-				const withdrawnStudents = students.filter((s) => s.studentStatus === "withdrawn").length;
-
-				// Calculate average student age
-				const studentAges = students.filter((s) => s.age && !isNaN(s.age)).map((s) => parseInt(s.age));
-				const averageStudentAge = studentAges.length > 0 ? Math.round(studentAges.reduce((sum, age) => sum + age, 0) / studentAges.length) : 0;
-
-				// Students per class distribution
-				const studentsPerClass = students
-					.filter((s) => s.studentStatus === "active" && s.class)
-					.reduce((acc, student) => {
-						acc[student.class] = (acc[student.class] || 0) + 1;
-						return acc;
-					}, {});
-
-				// Teacher Analytics
-				const totalTeachers = teachers.length;
-				const activeTeachers = teachers.filter((t) => t.employmentStatus === "active").length;
-				const retiredTeachers = teachers.filter((t) => t.employmentStatus === "retired").length;
-				const resignedTeachers = teachers.filter((t) => t.employmentStatus === "resigned").length;
-
-				// Calculate average teacher age
-				const teacherAges = teachers.filter((t) => t.age && !isNaN(t.age)).map((t) => parseInt(t.age));
-				const averageTeacherAge = teacherAges.length > 0 ? Math.round(teacherAges.reduce((sum, age) => sum + age, 0) / teacherAges.length) : 0;
-
-				// Subject distribution
-				const subjectDistribution = {};
-				teachers
-					.filter((t) => t.employmentStatus === "active" && t.subjectsTaught)
-					.forEach((teacher) => {
-						if (Array.isArray(teacher.subjectsTaught)) {
-							teacher.subjectsTaught.forEach((subject) => {
-								if (subject.trim()) {
-									subjectDistribution[subject.trim()] = (subjectDistribution[subject.trim()] || 0) + 1;
-								}
-							});
-						}
-					});
-
-				// Attendance Analytics
-				const teacherAttendanceHistory = [];
-				const studentAttendanceHistory = [];
-				const attendanceTrends = {};
-
-				if (attendanceRecords.teachers) {
-					Object.entries(attendanceRecords.teachers).forEach(([date, records]) => {
-						const totalTeachers = Object.keys(records).length;
-						const presentTeachers = Object.values(records).filter((status) => status === "present" || status === "late").length;
-						const attendanceRate = totalTeachers > 0 ? Math.round((presentTeachers / totalTeachers) * 100) : 0;
-
-						teacherAttendanceHistory.push({
-							date,
-							attendanceRate,
-							present: presentTeachers,
-							total: totalTeachers,
-						});
-					});
-				}
-
-				if (attendanceRecords.students) {
-					Object.entries(attendanceRecords.students).forEach(([date, records]) => {
-						const totalStudents = Object.keys(records).length;
-						const presentStudents = Object.values(records).filter((status) => status === "present" || status === "late").length;
-						const attendanceRate = totalStudents > 0 ? Math.round((presentStudents / totalStudents) * 100) : 0;
-
-						studentAttendanceHistory.push({
-							date,
-							attendanceRate,
-							present: presentStudents,
-							total: totalStudents,
-						});
-					});
-				}
-
-				// Find best and worst attendance days
-				const allAttendanceData = [...teacherAttendanceHistory, ...studentAttendanceHistory];
-				const bestDay = allAttendanceData.reduce((best, current) => (current.attendanceRate > (best?.attendanceRate || 0) ? current : best), null);
-				const worstDay = allAttendanceData.reduce((worst, current) => (current.attendanceRate < (worst?.attendanceRate || 100) ? current : worst), null);
-
-				// Calculate staff turnover (percentage of non-active teachers)
-				const staffTurnover = totalTeachers > 0 ? Math.round(((retiredTeachers + resignedTeachers) / totalTeachers) * 100) : 0;
-
-				// Calculate student retention (percentage of active + graduated vs transferred + withdrawn)
-				const retainedStudents = activeStudents + graduatedStudents;
-				const lostStudents = transferredStudents + withdrawnStudents;
-				const studentRetention = totalStudents > 0 ? Math.round((retainedStudents / totalStudents) * 100) : 0;
-
-				setAnalyticsData({
-					totalStudents,
-					activeStudents,
-					graduatedStudents,
-					transferredStudents,
-					withdrawnStudents,
-					averageStudentAge,
-					studentsPerClass,
-					totalTeachers,
-					activeTeachers,
-					retiredTeachers,
-					resignedTeachers,
-					averageTeacherAge,
-					subjectDistribution,
-					teacherAttendanceHistory: teacherAttendanceHistory.slice(-7), // Last 7 days
-					studentAttendanceHistory: studentAttendanceHistory.slice(-7), // Last 7 days
-					attendanceTrends,
-					bestAttendanceDay: bestDay?.date || "N/A",
-					worstAttendanceDay: worstDay?.date || "N/A",
-					staffTurnover,
-					studentRetention,
-				});
-			} catch (error) {
-				console.error("Error calculating analytics:", error);
-			} finally {
-				setLoading(false);
-			}
-		};
-
-		calculateAnalytics();
-	}, [hasPermission]);
+		if (hasPermission) loadAnalytics();
+	}, [hasPermission, loadAnalytics]);
 
 	if (!hasPermission) {
 		return (
@@ -193,10 +81,27 @@ function AnalyticsContent() {
 		);
 	}
 
-	if (loading) {
+	if (isLoading) {
 		return (
 			<div className="min-h-screen flex items-center justify-center bg-[#F9FEFA]">
 				<div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-[#037764]"></div>
+			</div>
+		);
+	}
+
+	if (loadError) {
+		return (
+			<div className="min-h-screen flex items-center justify-center bg-[#F9FEFA]">
+				<div className="max-w-md rounded-lg border border-gray-200 bg-white p-8 text-center shadow-sm">
+					<h1 className="text-xl font-semibold text-gray-900">Could not load analytics</h1>
+					<p className="mt-2 text-sm text-gray-600">{loadError}</p>
+					<button
+						onClick={loadAnalytics}
+						className="mt-6 rounded-md bg-[#037764] px-4 py-2 text-sm font-medium text-white hover:bg-[#025a4a]"
+					>
+						Try again
+					</button>
+				</div>
 			</div>
 		);
 	}
@@ -211,7 +116,7 @@ function AnalyticsContent() {
 					<div className="mb-8">
 						<div className="flex items-center justify-between">
 							<div className="flex items-center space-x-4">
-								<button onClick={() => router.back()} className="p-2 text-gray-600 hover:text-gray-900 hover:bg-gray-100 rounded-lg transition-colors">
+								<button type="button" aria-label="Go back" onClick={() => router.back()} className="p-2 text-gray-600 hover:text-gray-900 hover:bg-gray-100 rounded-lg transition-colors">
 									<svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
 										<path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 19l-7-7 7-7" />
 									</svg>
@@ -435,8 +340,8 @@ function AnalyticsContent() {
 								<h4 className="text-md font-medium text-gray-700 mb-3">Teacher Attendance</h4>
 								<div className="space-y-2">
 									{analyticsData.teacherAttendanceHistory.length > 0 ? (
-										analyticsData.teacherAttendanceHistory.map((record, index) => (
-											<div key={index} className="flex items-center justify-between p-2 rounded bg-gray-50">
+										analyticsData.teacherAttendanceHistory.map((record) => (
+											<div key={record.date} className="flex items-center justify-between p-2 rounded bg-gray-50">
 												<span className="text-sm text-gray-600">{new Date(record.date).toLocaleDateString()}</span>
 												<div className="flex items-center space-x-2">
 													<span className="text-sm font-medium text-[#037764]">
@@ -457,8 +362,8 @@ function AnalyticsContent() {
 								<h4 className="text-md font-medium text-gray-700 mb-3">Student Attendance</h4>
 								<div className="space-y-2">
 									{analyticsData.studentAttendanceHistory.length > 0 ? (
-										analyticsData.studentAttendanceHistory.map((record, index) => (
-											<div key={index} className="flex items-center justify-between p-2 rounded bg-gray-50">
+										analyticsData.studentAttendanceHistory.map((record) => (
+											<div key={record.date} className="flex items-center justify-between p-2 rounded bg-gray-50">
 												<span className="text-sm text-gray-600">{new Date(record.date).toLocaleDateString()}</span>
 												<div className="flex items-center space-x-2">
 													<span className="text-sm font-medium text-green-600">
@@ -479,11 +384,11 @@ function AnalyticsContent() {
 						<div className="mt-6 grid grid-cols-1 md:grid-cols-2 gap-4">
 							<div className="p-4 bg-green-50 rounded-lg">
 								<h5 className="text-sm font-medium text-green-800">Best Attendance Day</h5>
-								<p className="text-lg font-semibold text-green-900">{analyticsData.bestAttendanceDay !== "N/A" ? new Date(analyticsData.bestAttendanceDay).toLocaleDateString() : "N/A"}</p>
+								<p className="text-lg font-semibold text-green-900">{analyticsData.bestAttendanceDay ? new Date(analyticsData.bestAttendanceDay).toLocaleDateString() : "N/A"}</p>
 							</div>
 							<div className="p-4 bg-red-50 rounded-lg">
 								<h5 className="text-sm font-medium text-red-800">Lowest Attendance Day</h5>
-								<p className="text-lg font-semibold text-red-900">{analyticsData.worstAttendanceDay !== "N/A" ? new Date(analyticsData.worstAttendanceDay).toLocaleDateString() : "N/A"}</p>
+								<p className="text-lg font-semibold text-red-900">{analyticsData.worstAttendanceDay ? new Date(analyticsData.worstAttendanceDay).toLocaleDateString() : "N/A"}</p>
 							</div>
 						</div>
 					</div>

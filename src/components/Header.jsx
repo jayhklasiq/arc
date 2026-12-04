@@ -2,9 +2,11 @@
 
 import Link from "next/link";
 import { useAuth } from "@/contexts/AuthContext";
+import { useSidebar } from "@/contexts/SidebarContext";
 
 export default function Header() {
 	const { user, logout, loading } = useAuth();
+	const { isOpen, isAvailable, toggle } = useSidebar();
 
 	// Helper function to get user role based on login context
 	const getUserRoleInfo = () => {
@@ -23,6 +25,8 @@ export default function Header() {
 					return { role: "teacher", title: "Class Teacher", icon: "T" };
 				case "student":
 					return { role: "student", title: "Grade 8 Student", icon: "S" };
+				case "platform-admin":
+					return { role: "platform-admin", title: "Platform admin", icon: "P" };
 				default:
 					return { role: "user", title: "User", icon: "U" };
 			}
@@ -65,12 +69,30 @@ export default function Header() {
 		<header className="bg-white shadow-sm border-b border-gray-200 sticky top-0 z-40">
 			<div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
 				<div className="flex justify-between items-center">
-					<Link href="/" className="flex gap-2.5 items-center">
-						<div className="w-8 h-8 bg-[#037764] rounded-lg flex items-center justify-center">
-							<span className="text-white font-bold text-lg">A</span>
-						</div>
-						<span className="text-xl font-semibold text-gray-900">Arc Education</span>
-					</Link>
+					<div className="flex min-w-0 items-center gap-2">
+						{/* Opens the sidebar drawer. Hidden once the sidebar is always visible. */}
+						{user && isAvailable && (
+							<button
+								type="button"
+								onClick={toggle}
+								aria-label={isOpen ? "Close menu" : "Open menu"}
+								aria-controls="sidebar"
+								aria-expanded={isOpen}
+								className="-ml-2 grid size-11 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background md:hidden"
+							>
+								<svg className="size-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+									<path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 6h16M4 12h16M4 18h16" />
+								</svg>
+							</button>
+						)}
+
+						<Link href="/" className="flex gap-2.5 items-center">
+							<div className="w-8 h-8 bg-[#037764] rounded-lg flex items-center justify-center">
+								<span className="text-white font-bold text-lg">A</span>
+							</div>
+							<span className="text-xl font-semibold text-gray-900">Arc Education</span>
+						</Link>
+					</div>
 
 					<nav className="flex items-center space-x-4">
 						{user ? (
@@ -93,8 +115,13 @@ export default function Header() {
 											</svg>
 										</button>
 										<div className="absolute right-0 mt-2 w-48 rounded-md shadow-lg bg-white ring-1 ring-black ring-opacity-5 opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200">
-											<div className="py-1">
-												<Link href="/profile" className="block px-4 py-2 text-sm text-gray-700 hover:bg-gray-100">
+																							<div className="py-1">
+													{user.role === "platform-admin" && (
+														<Link href="/platform" className="block px-4 py-2 text-sm text-gray-700 hover:bg-gray-100">
+															Onboarded schools
+														</Link>
+													)}
+													<Link href="/profile" className="block px-4 py-2 text-sm text-gray-700 hover:bg-gray-100">
 													Your Profile
 												</Link>
 												<Link href="/settings" className="block px-4 py-2 text-sm text-gray-700 hover:bg-gray-100">
@@ -111,14 +138,8 @@ export default function Header() {
 						) : (
 							<>
 								{/* Public navigation - only show when not logged in */}
-								<Link href="/" className="text-gray-700 hover:text-[#037764] px-3 py-2 text-sm font-medium">
-									Home
-								</Link>
-								<Link href="/login" className="text-gray-700 hover:text-[#037764] px-3 py-2 text-sm font-medium">
-									Login
-								</Link>
-								<Link href="/signup" className="bg-[#037764] text-white px-4 py-2 rounded-md text-sm font-medium hover:bg-[#025a4a] transition-colors">
-									Sign up
+								<Link href="/#book-demo" className="bg-[#037764] text-white px-4 py-2 rounded-md text-sm font-medium hover:bg-[#025a4a] transition-colors">
+									Book a demo
 								</Link>
 							</>
 						)}

@@ -1,238 +1,601 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import ProtectedRoute from "@/components/ProtectedRoute";
+import AddTeacherModal from "@/components/AddTeacherModal";
 import ImportModal from "@/components/ImportModal";
+import AppointClassroomModal from "@/components/AppointClassroomModal";
+import Sidebar from "@/components/Sidebar";
+import { formatDateLabel } from "@/lib/validation/dates";
+import { teacherFromImportRow } from "@/lib/validation/teacher";
+import { useAuth } from "@/contexts/AuthContext";
+
+const STATUS_LABELS = { active: "Active", retired: "Retired", resigned: "Resigned" };
+
+function initials(teacher) {
+	return `${(teacher.firstName || "?").charAt(0)}${(teacher.lastName || "").charAt(0)}`.toUpperCase();
+}
 
 function TeachersContent() {
 	const [teachers, setTeachers] = useState([]);
-	const [isImportModalOpen, setIsImportModalOpen] = useState(false);
 	const [isLoading, setIsLoading] = useState(true);
-	const [filterStatus, setFilterStatus] = useState("all"); // all, active, inactive
+	const [loadError, setLoadError] = useState("");
+	const [notice, setNotice] = useState(null);
+	const [filterStatus, setFilterStatus] = useState("all");
+	const [isAddOpen, setIsAddOpen] = useState(false);
+	const [isImportOpen, setIsImportOpen] = useState(false);
+	const [appointFor, setAppointFor] = useState(null);
+	const [selectedIds, setSelectedIds] = useState([]);
+	const [isActing, setIsActing] = useState(false);
+	const { user } = useAuth();
 	const router = useRouter();
-
-	useEffect(() => {
-		// Check if teachers data exists
-		const checkTeachersData = () => {
-			try {
-				const savedTeachers = localStorage.getItem("teachers");
-				if (savedTeachers) {
-					const parsedTeachers = JSON.parse(savedTeachers);
-					// Add employmentStatus if it doesn't exist (for backward compatibility)
-					const updatedTeachers = parsedTeachers.map((teacher) => ({
-						...teacher,
-						employmentStatus: teacher.employmentStatus || "active",
-						endDate: teacher.endDate || "",
-					}));
-					setTeachers(updatedTeachers);
-					// Save updated data back to localStorage
-					localStorage.setItem("teachers", JSON.stringify(updatedTeachers));
-				}
-			} catch (error) {
-				console.error("Error loading teachers data:", error);
-			} finally {
-				setIsLoading(false);
-			}
-		};
-
-		checkTeachersData();
-	}, []);
-
-	const handleImport = (data) => {
-		try {
-			const processedTeachers = data.map((row, index) => ({
-				id: Date.now() + index,
-				firstName: row.teacher_first_name || "",
-				middleName: row.teacher_middle_name || "",
-				lastName: row.teacher_last_name || "",
-				age: row.age || "",
-				phoneNumber: row.phone_number || "",
-				workEmail: row.work_email || "",
-				personalEmail: row.personal_email || "",
-				qualifications: row.qualifications || "",
-				hireDate: row.hire_date || "",
-				assignedClass: row.assigned_class || "",
-				subjectsTaught: row.subjects_taught ? row.subjects_taught.split(",").map((s) => s.trim()) : [],
-				employmentStatus: row.employment_status || "active",
-				endDate: row.end_date || "",
-			}));
-
-			setTeachers(processedTeachers);
-			localStorage.setItem("teachers", JSON.stringify(processedTeachers));
-		} catch (error) {
-			console.error("Error processing teacher data:", error);
-		}
-	};
 
 	const handleTeacherClick = (teacherId) => {
 		router.push(`/teachers/${teacherId}/edit`);
 	};
 
-	// Filter teachers based on employment status
-	const filteredTeachers = teachers.filter((teacher) => {
-		if (filterStatus === "all") return true;
-		if (filterStatus === "active") return teacher.employmentStatus === "active";
-		if (filterStatus === "inactive") return teacher.employmentStatus === "inactive";
-		return true;
+	const loadTeachers = useCallback(async () => {
+		try {
+			const res = await fetch("/api/teachers", { cache: "no-store" });
+			const data = await res.json().catch(() => ({}));
+
+			if (!res.ok) throw new Error(data.message || "Could not load your teachers.");
+
+			setTeachers(Array.isArray(data.teachers) ? data.teachers : []);
+			setLoadError("");
+		} catch (error) {
+			setLoadError(error.message);
+		} finally {
+			setIsLoading(false);
+		}
+	}, []);
+
+	useEffect(() => {
+		loadTeachers();
+	}, [loadTeachers]);
+
+	const finishWrite = useCallback(
+		async (data) => {
+			const skipped = data.skipped?.length ?? 0;
+			const detail = skipped
+				? ` ${data.skipped.map((row) => `${row.name}: ${row.message}`).join(" ")}`
+				: "";
+
+			setNotice({ message: `${data.message}${detail}` });
+			await loadTeachers();
+		},
+		[loadTeachers]
+	);
+
+	const handleRelieve = async (teacher) => {
+		if (
+			!window.confirm(
+				`Relieve ${teacherLabel(teacher)} of ${teacher.assignedClass}? They stay on staff as a subject teacher.`
+			)
+		) {
+			return;
+		}
+
+		setIsActing(true);
+
+		try {
+			const res = await fetch(`/api/teachers/${teacher.id}/classroom`, { method: "DELETE" });
+			const data = await res.json().catch(() => ({}));
+
+			setNotice({ message: data.message || "Could not relieve that teacher." });
+
+			if (res.ok) await loadTeachers();
+		} catch (error) {
+			console.error("Could not relieve classroom duty:", error);
+			setNotice({ message: "Could not relieve that teacher. Please try again." });
+		} finally {
+			setIsActing(false);
+		}
+	};
+
+	const handleAppointed = async (data) => {
+		setAppointFor(null);
+		setNotice({ message: data.message });
+		await loadTeachers();
+	};
+
+	const handleCreated = async (data) => {
+		setIsAddOpen(false);
+		await finishWrite(data);
+	};
+
+	const handleImport = async (rows) => {
+		const res = await fetch("/api/teachers", {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ teachers: rows.map(teacherFromImportRow) }),
+		});
+		const data = await res.json().catch(() => ({}));
+
+		if (!res.ok && !data.created?.length) {
+			throw new Error(data.message || "Could not import the file. Please try again.");
+		}
+
+		await finishWrite(data);
+
+		return data;
+	};
+
+	const isSelected = (teacherId) => selectedIds.includes(teacherId);
+
+	const toggleSelected = (teacherId) => {
+		setSelectedIds((previous) =>
+			previous.includes(teacherId)
+				? previous.filter((value) => value !== teacherId)
+				: [...previous, teacherId]
+		);
+	};
+
+	// Adds every row the current filter shows to the selection.
+	const selectAllShown = () => {
+		setSelectedIds((previous) => {
+			const next = new Set(previous);
+
+			for (const teacher of filteredTeachers) next.add(teacher.id);
+
+			return [...next];
+		});
+	};
+
+	const teacherLabel = (teacher) =>
+		teacher.name || [teacher.firstName, teacher.lastName].filter(Boolean).join(" ").trim() || "That teacher";
+
+	// The API validates a whole teacher record, so the saved values are resent.
+	const teacherPayload = (teacher, overrides) => ({
+		firstName: teacher.firstName,
+		middleName: teacher.middleName,
+		lastName: teacher.lastName,
+		age: teacher.age ?? "",
+		phoneNumber: teacher.phoneNumber,
+		workEmail: teacher.workEmail,
+		personalEmail: teacher.personalEmail,
+		qualifications: teacher.qualifications,
+		hireDate: teacher.hireDate,
+		assignedClass: teacher.assignedClass,
+		subjectsTaught: teacher.subjectsTaught,
+		employmentStatus: teacher.employmentStatus,
+		endDate: teacher.endDate,
+		...overrides,
 	});
 
-	const activeTeachersCount = teachers.filter((t) => t.employmentStatus === "active").length;
-	const inactiveTeachersCount = teachers.filter((t) => t.employmentStatus === "inactive").length;
+	const handleMarkFormer = async () => {
+		const chosen = teachers.filter((teacher) => selectedIds.includes(teacher.id));
+		const active = chosen.filter((teacher) => teacher.employmentStatus === "active");
+		const already = chosen.length - active.length;
+
+		if (active.length === 0) {
+			if (chosen.length > 0) setNotice({ message: "Those teachers are already marked as former." });
+			return;
+		}
+
+		const what = active.length === 1 ? "this teacher" : `these ${active.length} teachers`;
+
+		if (
+			!window.confirm(
+				`Mark ${what} as former? Their employment status becomes Resigned and today's date is recorded as their end date.`
+			)
+		) {
+			return;
+		}
+
+		const endDate = new Date().toISOString().slice(0, 10);
+		const skipped = [];
+
+		setIsActing(true);
+
+		for (const teacher of active) {
+			const res = await fetch(`/api/teachers/${teacher.id}`, {
+				method: "PATCH",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify(teacherPayload(teacher, { employmentStatus: "resigned", endDate })),
+			}).catch(() => null);
+
+			if (!res || !res.ok) {
+				const data = res ? await res.json().catch(() => ({})) : {};
+				skipped.push(`${teacherLabel(teacher)}: ${data?.message || "could not be marked as former"}`);
+			}
+		}
+
+		const updated = active.length - skipped.length;
+		const parts = [];
+
+		if (updated > 0) {
+			parts.push(`${updated} ${updated === 1 ? "teacher is" : "teachers are"} now marked as former.`);
+		}
+
+		if (already > 0) parts.push(`${already} already marked.`);
+		if (skipped.length > 0) parts.push(skipped.join(" "));
+
+		setNotice({ message: parts.join(" ") || "No teachers were changed." });
+		setSelectedIds([]);
+		setIsActing(false);
+		await loadTeachers();
+	};
+
+	const handleDeleteSelected = async () => {
+		const chosen = teachers.filter((teacher) => selectedIds.includes(teacher.id));
+
+		if (chosen.length === 0) return;
+
+		const what = chosen.length === 1 ? "this teacher" : `these ${chosen.length} teachers`;
+
+		if (!window.confirm(`Delete ${what}? Their account and access are removed, and this cannot be undone.`)) {
+			return;
+		}
+
+		const skipped = [];
+
+		setIsActing(true);
+
+		for (const teacher of chosen) {
+			const res = await fetch(`/api/teachers/${teacher.id}`, { method: "DELETE" }).catch(() => null);
+
+			if (!res || !res.ok) {
+				const data = res ? await res.json().catch(() => ({})) : {};
+				skipped.push(`${teacherLabel(teacher)}: ${data?.message || "could not be deleted"}`);
+			}
+		}
+
+		const removed = chosen.length - skipped.length;
+		const parts = [];
+
+		if (removed > 0) {
+			parts.push(`${removed} ${removed === 1 ? "teacher removed." : "teachers removed."}`);
+		}
+
+		if (skipped.length > 0) parts.push(skipped.join(" "));
+
+		setNotice({ message: parts.join(" ") || "No teachers were deleted." });
+		setSelectedIds([]);
+		setIsActing(false);
+		await loadTeachers();
+	};
+
+	const activeCount = teachers.filter((teacher) => teacher.employmentStatus === "active").length;
+	const formerCount = teachers.length - activeCount;
+
+	const filteredTeachers = teachers.filter((teacher) => {
+		if (filterStatus === "active") return teacher.employmentStatus === "active";
+		if (filterStatus === "former") return teacher.employmentStatus !== "active";
+		return true;
+	});
 
 	if (isLoading) {
 		return (
 			<div className="min-h-screen flex items-center justify-center">
-				<div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-[#037764]"></div>
+				<div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-primary"></div>
 			</div>
 		);
 	}
 
-	if (teachers.length === 0) {
+	if (loadError) {
 		return (
-			<>
-				<div className="min-h-screen bg-gray-50 py-8">
-					<div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
-						<div className="text-center">
-							<div className="mx-auto h-24 w-24 text-gray-400 mb-4">
-								<svg fill="none" stroke="currentColor" viewBox="0 0 24 24" className="w-full h-full">
-									<path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h1a1 1 0 011 1v5m-4 0h4" />
-								</svg>
-							</div>
-							<h2 className="text-2xl font-bold text-gray-900 mb-2">No Teachers Found</h2>
-							<p className="text-gray-600 mb-8 max-w-md mx-auto">Get started by importing your teacher records from a CSV or Excel file.</p>
-							<button onClick={() => setIsImportModalOpen(true)} className="inline-flex items-center px-6 py-3 border border-transparent text-base font-medium rounded-md shadow-sm text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500">
-								<svg className="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-									<path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M9 19l3 3m0 0l3-3m-3 3V10" />
-								</svg>
-								Import Teachers
-							</button>
-						</div>
+			<div className="min-h-screen bg-muted py-8 md:ml-64">
+				<div className="mx-auto max-w-3xl px-4 sm:px-6 lg:px-8">
+					<div className="rounded-lg border border-border bg-background p-8 text-center">
+						<h1 className="text-xl font-semibold text-foreground">Could not load teachers</h1>
+						<p className="mt-2 text-sm text-muted-foreground">{loadError}</p>
+						<button
+							onClick={() => {
+								setIsLoading(true);
+								loadTeachers();
+							}}
+							className="mt-6 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary-hover"
+						>
+							Try again
+						</button>
 					</div>
 				</div>
-
-				<ImportModal isOpen={isImportModalOpen} onClose={() => setIsImportModalOpen(false)} onImport={handleImport} type="teachers" />
-			</>
+			</div>
 		);
 	}
 
 	return (
 		<>
-			<div className="min-h-screen bg-gray-50 py-8">
-				<div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-					<div className="bg-white shadow-lg rounded-lg overflow-hidden">
-						<div className="bg-[#037764] px-6 py-4">
-							<div className="flex justify-between items-center">
-								<div>
-									<h1 className="text-2xl font-bold text-white">Teachers</h1>
-									<div className="flex space-x-4 mt-1">
-										<p className="text-[#F9FEFA]">{activeTeachersCount} active teachers</p>
-										<p className="text-[#F9FEFA]">{inactiveTeachersCount} former teachers</p>
-									</div>
-								</div>
-								<div className="flex items-center space-x-4">
-									{/* Filter Dropdown */}
-									<select value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)} className="bg-white text-[#037764] px-3 py-2 rounded-md text-sm font-medium border border-white/20">
-										<option value="all">All Teachers ({teachers.length})</option>
-										<option value="active">Active ({activeTeachersCount})</option>
-										<option value="inactive">Former ({inactiveTeachersCount})</option>
+			<div className="min-h-screen bg-muted py-8 md:ml-64">
+				<div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+					{notice && (
+						<p role="status" className="mb-4 rounded-md border border-border bg-background px-4 py-3 text-sm text-foreground">
+							{notice.message}
+						</p>
+					)}
+
+					<div className="overflow-hidden rounded-lg border border-border bg-background">
+						<div className="flex flex-wrap items-center justify-between gap-4 border-b border-border px-6 py-5">
+							<div>
+								<h1 className="text-2xl font-bold text-foreground">Teachers</h1>
+								<p className="mt-1 text-sm text-muted-foreground">
+									{activeCount} active · {formerCount} former
+								</p>
+							</div>
+
+							<div className="flex flex-wrap items-center gap-3">
+								<div className="flex items-center gap-2">
+									<label htmlFor="teacher-status" className="text-xs font-medium text-muted-foreground">
+										Status
+									</label>
+									<select
+										id="teacher-status"
+										value={filterStatus}
+										onChange={(event) => setFilterStatus(event.target.value)}
+										className="rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+									>
+										<option value="all">All teachers ({teachers.length})</option>
+										<option value="active">Active ({activeCount})</option>
+										<option value="former">Former ({formerCount})</option>
 									</select>
-									<button onClick={() => setIsImportModalOpen(true)} className="bg-white text-[#037764] px-4 py-2 rounded-md text-sm font-medium">
-										Import More Teachers
-									</button>
 								</div>
+
+								<button
+									type="button"
+									onClick={() => setIsImportOpen(true)}
+									className="rounded-md border border-border px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-muted"
+								>
+									Import teachers
+								</button>
+
+								<button
+									type="button"
+									onClick={() => setIsAddOpen(true)}
+									className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary-hover"
+								>
+									Add teacher
+								</button>
 							</div>
 						</div>
 
-						<div className="overflow-x-auto">
-							<table className="min-w-full divide-y divide-gray-200">
-								<thead className="bg-gray-50">
-									<tr>
-										<th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Teacher Name</th>
-										<th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Status</th>
-										<th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Age</th>
-										<th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Assigned Class</th>
-										<th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Subjects</th>
-										<th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Qualifications</th>
-										<th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Contact</th>
-										<th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Employment Period</th>
-										<th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Actions</th>
-									</tr>
-								</thead>
-								<tbody className="bg-white divide-y divide-gray-200">
-									{filteredTeachers.map((teacher) => (
-										<tr key={teacher.id} className="hover:bg-gray-50 cursor-pointer transition-colors" onClick={() => handleTeacherClick(teacher.id)}>
-											<td className="px-6 py-4 whitespace-nowrap">
-												<div className="flex items-center">
-													<div className="flex-shrink-0 h-10 w-10">
-														<div className={`h-10 w-10 rounded-full flex items-center justify-center ${teacher.employmentStatus === "active" ? "bg-[#037764]" : "bg-gray-400"}`}>
-															<span className="text-sm font-medium text-white">
-																{teacher.firstName.charAt(0)}
-																{teacher.lastName.charAt(0)}
+						{selectedIds.length > 0 && (
+							<div
+								role="region"
+								aria-label="Selected teachers"
+								className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-muted/60 px-6 py-3"
+							>
+								<p className="text-sm font-medium text-foreground">{selectedIds.length} selected</p>
+								<div className="flex flex-wrap items-center gap-3">
+									<button
+										type="button"
+										onClick={() => setSelectedIds([])}
+										disabled={isActing}
+										className="rounded-md px-3 py-2 text-sm font-medium text-foreground transition-colors hover:bg-background disabled:opacity-50"
+									>
+										Clear
+									</button>
+									<button
+										type="button"
+										onClick={selectAllShown}
+										disabled={isActing}
+										className="rounded-md px-3 py-2 text-sm font-medium text-foreground transition-colors hover:bg-background disabled:opacity-50"
+									>
+										Select all
+									</button>
+									<button
+										type="button"
+										onClick={handleMarkFormer}
+										disabled={isActing}
+										className="rounded-md border border-primary px-4 py-2 text-sm font-medium text-primary transition-colors hover:bg-primary/10 disabled:cursor-not-allowed disabled:opacity-50"
+									>
+										{isActing ? "Working…" : "Mark as former"}
+									</button>
+									{user?.role === "admin" && (
+										<button
+											type="button"
+											onClick={handleDeleteSelected}
+											disabled={isActing}
+											className="rounded-md bg-destructive px-4 py-2 text-sm font-medium text-destructive-foreground transition-colors hover:bg-destructive/90 disabled:cursor-not-allowed disabled:opacity-50"
+										>
+											Delete
+										</button>
+									)}
+								</div>
+							</div>
+						)}
+
+						{teachers.length === 0 ? (
+							<div className="px-6 py-14 text-center">
+								<h2 className="text-lg font-semibold text-foreground">No teachers yet</h2>
+								<p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">
+									Add a teacher by hand, or import your staff list from a CSV or Excel file.
+									Each teacher gets a sign-in link and code at their work and personal email.
+								</p>
+								<div className="mt-6 flex justify-center gap-3">
+									<button
+										type="button"
+										onClick={() => setIsAddOpen(true)}
+										className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary-hover"
+									>
+										Add teacher
+									</button>
+									<button
+										type="button"
+										onClick={() => setIsImportOpen(true)}
+										className="rounded-md border border-border px-4 py-2 text-sm font-medium text-foreground hover:bg-muted"
+									>
+										Import teachers
+									</button>
+								</div>
+							</div>
+						) : (
+							<div className="overflow-x-auto">
+								<table className="min-w-full divide-y divide-border">
+									<thead className="bg-muted">
+										<tr>
+											{["Teacher", "Status", "Age", "Duty", "Subjects", "Contact", "Started", "Actions"].map((heading) => (
+												<th
+													key={heading}
+													scope="col"
+													className="whitespace-nowrap px-6 py-3 text-left text-xs font-medium uppercase tracking-wide text-muted-foreground"
+												>
+													{heading}
+												</th>
+											))}
+										</tr>
+									</thead>
+									<tbody className="divide-y divide-border bg-background">
+										{filteredTeachers.map((teacher) => {
+											const active = teacher.employmentStatus === "active";
+
+											return (
+												<tr
+												key={teacher.id}
+												onClick={() => handleTeacherClick(teacher.id)}
+												className={`cursor-pointer transition-colors ${isSelected(teacher.id) ? "bg-primary/5" : "hover:bg-muted/60"}`}
+											>
+													<td className="whitespace-nowrap px-6 py-4">
+														<div className="flex items-center">
+																												<button
+														type="button"
+														aria-pressed={isSelected(teacher.id)}
+														aria-label={`${isSelected(teacher.id) ? "Unmark" : "Mark"} ${teacherLabel(teacher)} as selected`}
+												onClick={(event) => {
+													event.stopPropagation();
+													toggleSelected(teacher.id);
+												}}
+														className={`relative flex h-10 w-10 items-center justify-center rounded-full transition-shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${
+															active ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground"
+														}`}
+													>
+														<span className="text-sm font-medium">{initials(teacher)}</span>
+														{isSelected(teacher.id) && (
+															<span className="absolute -bottom-1 -right-1 flex h-5 w-5 items-center justify-center rounded-full border-2 border-background bg-primary text-primary-foreground">
+																<svg className="h-3 w-3" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+																	<path strokeLinecap="round" strokeLinejoin="round" strokeWidth="3" d="M5 13l4 4L19 7" />
+																</svg>
 															</span>
+														)}
+													</button>
+															<div className="ml-4">
+																<div className="text-sm font-medium text-foreground">{teacher.name}</div>
+																<div className="text-sm text-muted-foreground">{teacher.workEmail}</div>
+															</div>
 														</div>
-													</div>
-													<div className="ml-4">
-														<div className={`text-sm font-medium ${teacher.employmentStatus === "active" ? "text-gray-900" : "text-gray-500"}`}>{`${teacher.firstName} ${teacher.middleName ? teacher.middleName + " " : ""}${teacher.lastName}`}</div>
-														<div className="text-sm text-gray-500">{teacher.workEmail}</div>
-													</div>
-												</div>
-											</td>
-											<td className="px-6 py-4 whitespace-nowrap">
-												<span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${teacher.employmentStatus === "active" ? "bg-green-100 text-green-800" : "bg-red-100 text-red-800"}`}>{teacher.employmentStatus === "active" ? "Active" : "Former"}</span>
-											</td>
-											<td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">{teacher.age} years</td>
-											<td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">{teacher.employmentStatus === "active" ? teacher.assignedClass : "N/A"}</td>
-											<td className="px-6 py-4">
-												<div className="text-sm text-gray-900">
-													{teacher.subjectsTaught.length > 0 && teacher.employmentStatus === "active" ? (
-														<div className="flex flex-wrap gap-1">
-															{teacher.subjectsTaught.slice(0, 2).map((subject, index) => (
-																<span key={index} className="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-[#037764]/20 text-[#037764]">
-																	{subject}
-																</span>
-															))}
-															{teacher.subjectsTaught.length > 2 && <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-gray-100 text-gray-800">+{teacher.subjectsTaught.length - 2} more</span>}
+													</td>
+													<td className="whitespace-nowrap px-6 py-4">
+														<span className="inline-flex items-center rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium text-foreground">
+															{STATUS_LABELS[teacher.employmentStatus] || "Active"}
+														</span>
+													</td>
+													<td className="whitespace-nowrap px-6 py-4 text-sm text-foreground">
+														{teacher.age ? `${teacher.age} years` : "—"}
+													</td>
+													<td className="whitespace-nowrap px-6 py-4 text-sm text-foreground">
+														{active ? (
+													teacher.classroomTeacher ? (
+														<div>
+															<div>{teacher.assignedClass || "—"}</div>
+															<div className="text-muted-foreground">Classroom teacher</div>
 														</div>
 													) : (
-														<span className="text-gray-400">No subjects assigned</span>
-													)}
-												</div>
-											</td>
-											<td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">{teacher.qualifications}</td>
-											<td className="px-6 py-4 whitespace-nowrap">
-												<div className="text-sm text-gray-900">{teacher.phoneNumber}</div>
-												<div className="text-sm text-gray-500">{teacher.workEmail}</div>
-											</td>
-											<td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
-												<div>
-													<div className="font-medium">Started: {teacher.hireDate ? new Date(teacher.hireDate).toLocaleDateString() : "N/A"}</div>
-													{teacher.employmentStatus === "inactive" && teacher.endDate && <div className="text-red-600">Ended: {new Date(teacher.endDate).toLocaleDateString()}</div>}
-												</div>
-											</td>
-											<td className="px-6 py-4 whitespace-nowrap text-sm font-medium">
-												<button
-													onClick={(e) => {
-														e.stopPropagation();
-														handleTeacherClick(teacher.id);
-													}}
-													className="text-[#037764] hover:text-[#025a4a] transition-colors"
-												>
-													<svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-														<path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
-													</svg>
-												</button>
-											</td>
-										</tr>
-									))}
-								</tbody>
-							</table>
-						</div>
+														<span className="text-muted-foreground">Subject teacher</span>
+													)
+												) : (
+													"—"
+												)}
+													</td>
+													<td className="px-6 py-4">
+														{active && teacher.subjectsTaught.length > 0 ? (
+															<div className="flex flex-wrap gap-1">
+																{teacher.subjectsTaught.slice(0, 2).map((subject) => (
+																	<span
+																		key={subject}
+																		className="inline-flex items-center rounded-full bg-primary/10 px-2 py-1 text-xs font-medium text-primary"
+																	>
+																		{subject}
+																	</span>
+																))}
+																{teacher.subjectsTaught.length > 2 && (
+																	<span className="inline-flex items-center rounded-full bg-muted px-2 py-1 text-xs font-medium text-foreground">
+																		+{teacher.subjectsTaught.length - 2} more
+																	</span>
+																)}
+															</div>
+														) : (
+															<span className="text-sm text-muted-foreground">No subjects assigned</span>
+														)}
+													</td>
+													<td className="whitespace-nowrap px-6 py-4">
+														<div className="text-sm text-foreground">{teacher.phoneNumber || "—"}</div>
+														<div className="text-sm text-muted-foreground">{teacher.workEmail}</div>
+													</td>
+													<td className="whitespace-nowrap px-6 py-4 text-sm text-foreground">
+														<div>
+															<div>{formatDateLabel(teacher.hireDate)}</div>
+															{!active && teacher.endDate && (
+																<div className="text-muted-foreground">Ended {formatDateLabel(teacher.endDate)}</div>
+															)}
+														</div>
+													</td>
+													<td className="whitespace-nowrap px-6 py-4 text-sm">
+																												{active &&
+																(teacher.classroomTeacher ? (
+																	<button
+																		type="button"
+																		onClick={(event) => {
+																			event.stopPropagation();
+																			handleRelieve(teacher);
+																		}}
+				disabled={isActing}
+				className="mr-4 font-medium text-foreground transition-colors hover:text-primary-hover disabled:opacity-50"
+			>
+				Relieve
+			</button>
+		) : (
+			<button
+				type="button"
+																		onClick={(event) => {
+															event.stopPropagation();
+															setAppointFor(teacher);
+														}}
+				disabled={isActing}
+				className="mr-4 font-medium text-foreground transition-colors hover:text-primary-hover disabled:opacity-50"
+			>
+				Appoint
+			</button>
+		))}
+		<Link
+																			href={`/teachers/${teacher.id}/edit`}
+																			onClick={(event) => event.stopPropagation()}
+																			className="font-medium text-primary transition-colors hover:text-primary-hover"
+																		>
+															Edit
+														</Link>
+													</td>
+												</tr>
+											);
+										})}
+									</tbody>
+								</table>
+
+								{filteredTeachers.length === 0 && (
+									<p className="px-6 py-10 text-center text-sm text-muted-foreground">
+										No teachers match this status.
+									</p>
+								)}
+							</div>
+						)}
 					</div>
 				</div>
 			</div>
 
-			<ImportModal isOpen={isImportModalOpen} onClose={() => setIsImportModalOpen(false)} onImport={handleImport} type="teachers" />
+			<AppointClassroomModal
+				teacher={appointFor}
+				teachers={teachers}
+				onClose={() => setAppointFor(null)}
+				onDone={handleAppointed}
+			/>
+			<AddTeacherModal isOpen={isAddOpen} onClose={() => setIsAddOpen(false)} onCreated={handleCreated} />
+			<ImportModal
+				isOpen={isImportOpen}
+				onClose={() => setIsImportOpen(false)}
+				onImport={handleImport}
+				type="teachers"
+			/>
 		</>
 	);
 }
@@ -240,6 +603,7 @@ function TeachersContent() {
 export default function TeachersPage() {
 	return (
 		<ProtectedRoute>
+			<Sidebar />
 			<TeachersContent />
 		</ProtectedRoute>
 	);

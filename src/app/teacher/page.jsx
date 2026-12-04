@@ -27,7 +27,8 @@ function StudentDashboard() {
 	useEffect(() => {
 		try {
 			const recordsRaw = localStorage.getItem("attendanceRecords");
-			if (!recordsRaw || !user?.teacherId) {
+			// The signed-in teacher's id is the same id the attendance page marks.
+			if (!recordsRaw || !user?.id) {
 				setAttendanceSummary({ daysRecorded: 0, present: 0, absent: 0 });
 				return;
 			}
@@ -38,7 +39,7 @@ function StudentDashboard() {
 			let absent = 0;
 			for (const dateKey of Object.keys(byDate)) {
 				const map = byDate[dateKey] || {};
-				const status = map[user.teacherId];
+				const status = map[user.id];
 				if (status) {
 					daysRecorded += 1;
 					if (status === "present" || status === "late") present += 1;

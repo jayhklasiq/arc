@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import { useAuth } from "@/contexts/AuthContext";
+import Sidebar from "@/components/Sidebar";
 
 function loadAttendanceRecords() {
 	try {
@@ -33,7 +34,7 @@ function AttendanceContent() {
 	// Check if user has appropriate role to access attendance
 	if (!isAdmin && !isTeacher) {
 		return (
-			<div className="min-h-screen bg-gray-50 py-8">
+			<div className="min-h-screen bg-gray-50 py-8 md:ml-64">
 				<div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8">
 					<div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6">
 						<p className="text-gray-700">Attendance marking is available for Administrators and Teachers only.</p>
@@ -48,22 +49,35 @@ function AttendanceContent() {
 	const [statuses, setStatuses] = useState({}); // id -> present|absent|late
 	const [isLoading, setIsLoading] = useState(true);
 
-	// Load people list depending on role
+	// Load the people this role marks: teachers for an admin, students for a teacher.
 	useEffect(() => {
-		setIsLoading(true);
-		try {
-			if (isAdmin) {
-				const teachersRaw = localStorage.getItem("teachers");
-				setPeople(teachersRaw ? JSON.parse(teachersRaw) : []);
-			} else if (isTeacher) {
-				const studentsRaw = localStorage.getItem("students");
-				setPeople(studentsRaw ? JSON.parse(studentsRaw) : []);
+		let cancelled = false;
+
+		async function loadPeople() {
+			setIsLoading(true);
+
+			try {
+				const list = isAdmin ? "teachers" : "students";
+				const res = await fetch(`/api/${list}`, { cache: "no-store" });
+				const data = await res.json().catch(() => ({}));
+
+				if (!res.ok) throw new Error(data.message || `Could not load ${list}.`);
+
+				if (!cancelled) setPeople(Array.isArray(data[list]) ? data[list] : []);
+			} catch (error) {
+				console.error("Could not load the attendance list:", error);
+
+				if (!cancelled) setPeople([]);
+			} finally {
+				if (!cancelled) setIsLoading(false);
 			}
-		} catch (e) {
-			setPeople([]);
-		} finally {
-			setIsLoading(false);
 		}
+
+		if (isAdmin || isTeacher) loadPeople();
+
+		return () => {
+			cancelled = true;
+		};
 	}, [isAdmin, isTeacher]);
 
 	// Load statuses for the selected date
@@ -115,7 +129,7 @@ function AttendanceContent() {
 	};
 
 	return (
-		<div className="min-h-screen bg-[#F9FEFA] py-8">
+		<div className="min-h-screen bg-[#F9FEFA] py-8 md:ml-64">
 			<div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
 				<div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6 mb-6">
 					<div className="flex items-center justify-between">
@@ -205,6 +219,7 @@ function AttendanceContent() {
 export default function AttendancePage() {
 	return (
 		<ProtectedRoute>
+			<Sidebar />
 			<AttendanceContent />
 		</ProtectedRoute>
 	);

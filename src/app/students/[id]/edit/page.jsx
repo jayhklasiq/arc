@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { useRouter, useParams } from "next/navigation";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import FormInput from "@/components/FormInput";
+import { ageFromDateOfBirth } from "@/lib/validation/student";
 import { useAuth } from "@/contexts/AuthContext";
 
 function EditStudentContent() {
@@ -22,6 +23,7 @@ function EditStudentContent() {
 		dateOfBirth: "",
 		age: "",
 		class: "",
+		subjects: "",
 		dateJoined: "",
 		studentStatus: "active",
 		exitDate: "",
@@ -44,75 +46,60 @@ function EditStudentContent() {
 		address: "",
 	});
 	const [errors, setErrors] = useState({});
+	const [notice, setNotice] = useState("");
 
 	// Check if user has permission to edit students
 	const hasPermission = user && (user.role === "admin" || user.role === "teacher");
 
 	useEffect(() => {
-		const loadStudent = () => {
+		async function loadStudent() {
 			try {
-				const savedStudents = localStorage.getItem("students");
-				if (savedStudents) {
-					const students = JSON.parse(savedStudents);
-					const foundStudent = students.find((s) => s.id.toString() === studentId);
+				const res = await fetch(`/api/students/${studentId}`, { cache: "no-store" });
+				const data = await res.json().catch(() => ({}));
+				const found = data.student;
 
-					if (foundStudent) {
-						setStudent(foundStudent);
-						setFormData({
-							firstName: foundStudent.firstName || "",
-							middleName: foundStudent.middleName || "",
-							lastName: foundStudent.lastName || "",
-							dateOfBirth: foundStudent.dateOfBirth || "",
-							age: foundStudent.age || "",
-							class: foundStudent.class || "",
-							dateJoined: foundStudent.dateJoined || "",
-							studentStatus: foundStudent.studentStatus || "active",
-							exitDate: foundStudent.exitDate || "",
-							primaryGuardian: {
-								firstName: foundStudent.primaryGuardian?.firstName || "",
-								middleName: foundStudent.primaryGuardian?.middleName || "",
-								lastName: foundStudent.primaryGuardian?.lastName || "",
-								phone: foundStudent.primaryGuardian?.phone || "",
-								email: foundStudent.primaryGuardian?.email || "",
-								address: foundStudent.primaryGuardian?.address || "",
-							},
-							secondaryGuardian: {
-								firstName: foundStudent.secondaryGuardian?.firstName || "",
-								middleName: foundStudent.secondaryGuardian?.middleName || "",
-								lastName: foundStudent.secondaryGuardian?.lastName || "",
-								phone: foundStudent.secondaryGuardian?.phone || "",
-								email: foundStudent.secondaryGuardian?.email || "",
-								address: foundStudent.secondaryGuardian?.address || "",
-							},
-							address: foundStudent.address || "",
-						});
-					}
-				}
+				if (!res.ok || !found) return;
+
+				setStudent(found);
+				setFormData({
+					firstName: found.firstName || "",
+					middleName: found.middleName || "",
+					lastName: found.lastName || "",
+					dateOfBirth: found.dateOfBirth || "",
+					age: found.age ?? "",
+					class: found.class || "",
+					subjects: (found.subjects || []).join(", "),
+					dateJoined: found.dateJoined || "",
+					studentStatus: found.studentStatus || "active",
+					exitDate: found.exitDate || "",
+					primaryGuardian: {
+						firstName: found.primaryGuardian?.firstName || "",
+						middleName: found.primaryGuardian?.middleName || "",
+						lastName: found.primaryGuardian?.lastName || "",
+						phone: found.primaryGuardian?.phone || "",
+						email: found.primaryGuardian?.email || "",
+						address: found.primaryGuardian?.address || "",
+					},
+					secondaryGuardian: {
+						firstName: found.secondaryGuardian?.firstName || "",
+						middleName: found.secondaryGuardian?.middleName || "",
+						lastName: found.secondaryGuardian?.lastName || "",
+						phone: found.secondaryGuardian?.phone || "",
+						email: found.secondaryGuardian?.email || "",
+						address: found.secondaryGuardian?.address || "",
+					},
+					address: found.address || "",
+				});
 			} catch (error) {
 				console.error("Error loading student data:", error);
 			} finally {
 				setIsLoading(false);
 			}
-		};
-
-		if (studentId) {
-			loadStudent();
 		}
+
+		if (studentId) loadStudent();
+		else setIsLoading(false);
 	}, [studentId]);
-
-	const calculateAge = (dateOfBirth) => {
-		if (!dateOfBirth) return "";
-		const today = new Date();
-		const birthDate = new Date(dateOfBirth);
-		let age = today.getFullYear() - birthDate.getFullYear();
-		const monthDiff = today.getMonth() - birthDate.getMonth();
-
-		if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < birthDate.getDate())) {
-			age--;
-		}
-
-		return age;
-	};
 
 	const handleInputChange = (e) => {
 		const { name, value } = e.target;
@@ -134,7 +121,7 @@ function EditStudentContent() {
 
 			// Auto-calculate age when date of birth changes
 			if (name === "dateOfBirth") {
-				const age = calculateAge(value);
+				const age = ageFromDateOfBirth(value) ?? "";
 				setFormData((prev) => ({
 					...prev,
 					age: age,
@@ -216,59 +203,53 @@ function EditStudentContent() {
 	const handleSubmit = async (e) => {
 		e.preventDefault();
 
-		if (!validateForm()) {
-			return;
-		}
+		if (!validateForm()) return;
 
 		setIsSaving(true);
+		setNotice("");
 
 		try {
-			const savedStudents = localStorage.getItem("students");
-			if (savedStudents) {
-				const students = JSON.parse(savedStudents);
-				const studentIndex = students.findIndex((s) => s.id.toString() === studentId);
+			const res = await fetch(`/api/students/${studentId}`, {
+				method: "PATCH",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify(formData),
+			});
+			const data = await res.json().catch(() => ({}));
 
-				if (studentIndex !== -1) {
-					// Update the student data
-					students[studentIndex] = {
-						...students[studentIndex],
-						...formData,
-					};
+			if (!res.ok) {
+				if (data.errors) setErrors(data.errors);
 
-					localStorage.setItem("students", JSON.stringify(students));
-
-					// Show success message
-					alert("Student profile updated successfully!");
-
-					// Navigate back to students list
-					router.push("/students");
-				}
+				setNotice(data.message || "Could not save this profile. Please try again.");
+				return;
 			}
+
+			router.push("/students");
 		} catch (error) {
 			console.error("Error saving student data:", error);
-			alert("Error updating student profile. Please try again.");
+			setNotice("Could not save this profile. Please try again.");
 		} finally {
 			setIsSaving(false);
 		}
 	};
 
-	const handleDelete = () => {
-		if (window.confirm("Are you sure you want to delete this student's profile? This action cannot be undone.")) {
-			try {
-				const savedStudents = localStorage.getItem("students");
-				if (savedStudents) {
-					const students = JSON.parse(savedStudents);
-					const updatedStudents = students.filter((s) => s.id.toString() !== studentId);
+	const handleDelete = async () => {
+		if (!window.confirm("Are you sure you want to delete this student's profile? This action cannot be undone.")) {
+			return;
+		}
 
-					localStorage.setItem("students", JSON.stringify(updatedStudents));
+		try {
+			const res = await fetch(`/api/students/${studentId}`, { method: "DELETE" });
+			const data = await res.json().catch(() => ({}));
 
-					alert("Student profile deleted successfully!");
-					router.push("/students");
-				}
-			} catch (error) {
-				console.error("Error deleting student:", error);
-				alert("Error deleting student profile. Please try again.");
+			if (!res.ok) {
+				setNotice(data.message || "Could not delete this profile. Please try again.");
+				return;
 			}
+
+			router.push("/students");
+		} catch (error) {
+			console.error("Error deleting student:", error);
+			setNotice("Could not delete this profile. Please try again.");
 		}
 	};
 
@@ -345,7 +326,7 @@ function EditStudentContent() {
 				<div className="mb-8">
 					<div className="flex items-center justify-between">
 						<div className="flex items-center space-x-4">
-							<button onClick={() => router.back()} className="p-2 text-gray-600 hover:text-gray-900 hover:bg-gray-100 rounded-lg transition-colors">
+							<button type="button" aria-label="Go back" onClick={() => router.back()} className="p-2 text-gray-600 hover:text-gray-900 hover:bg-gray-100 rounded-lg transition-colors">
 								<svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
 									<path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 19l-7-7 7-7" />
 								</svg>
@@ -367,6 +348,12 @@ function EditStudentContent() {
 						</div>
 					</div>
 				</div>
+
+				{notice && (
+					<p role="alert" className="mb-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+						{notice}
+					</p>
+				)}
 
 				{/* Form */}
 				<div className="bg-white shadow-lg rounded-lg overflow-hidden">
@@ -425,10 +412,11 @@ function EditStudentContent() {
 							<div className="grid grid-cols-1 md:grid-cols-3 gap-4 mt-4">
 								<FormInput label="Date of Birth" name="dateOfBirth" type="date" value={formData.dateOfBirth} onChange={handleInputChange} error={errors.dateOfBirth} required />
 								<FormInput label="Age" name="age" type="number" value={formData.age} onChange={handleInputChange} disabled />
-								<FormInput label="Class" name="class" value={formData.class} onChange={handleInputChange} error={errors.class} placeholder="e.g., Grade 5A, Form 2B" disabled={formData.studentStatus !== "active"} required={formData.studentStatus === "active"} />
+								<FormInput label="Class" name="class" value={formData.class} onChange={handleInputChange} error={errors.class} placeholder="e.g. Primary 5, Junior high school (JHS) 2" disabled={formData.studentStatus !== "active"} required={formData.studentStatus === "active"} />
 							</div>
-							<div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
+							<div className="grid grid-cols-1 md:grid-cols-3 gap-4 mt-4">
 								<FormInput label="Date Joined" name="dateJoined" type="date" value={formData.dateJoined} onChange={handleInputChange} error={errors.dateJoined} required />
+								<FormInput label="Subjects" name="subjects" value={formData.subjects} onChange={handleInputChange} hint="The subjects this student is enrolled in. Separate subjects with commas" placeholder="e.g. Mathematics, Science" />
 								<FormInput label="Address" name="address" value={formData.address} onChange={handleInputChange} placeholder="Student's address" />
 							</div>
 						</div>

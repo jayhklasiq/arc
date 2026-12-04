@@ -27,44 +27,74 @@ function AdminDashboard() {
 		}
 	}, [user, loading, router]);
 
+	// The school's records come from MongoDB. Attendance is still marked on this
+	// device, so the percentages come from the browser's attendance records.
 	useEffect(() => {
-		try {
-			const teachers = JSON.parse(localStorage.getItem("teachers") || "[]");
-			const students = JSON.parse(localStorage.getItem("students") || "[]");
-			const records = JSON.parse(localStorage.getItem("attendanceRecords") || "{}");
+		let cancelled = false;
 
-			// Calculate totals
-			setTotalTeachers(teachers.length);
-			setTotalStudents(students.length);
-
-			// Calculate active counts (only active status)
-			const activeTeachersCount = teachers.filter((teacher) => teacher.employmentStatus === "active").length;
-			const activeStudentsCount = students.filter((student) => student.studentStatus === "active").length;
-			setActiveTeachers(activeTeachersCount);
-			setActiveStudents(activeStudentsCount);
-
-			// Calculate attendance percentages
-			const latestTeacherDate = Object.keys(records?.teachers || {})
-				.sort()
-				.pop();
-			const latestStudentDate = Object.keys(records?.students || {})
-				.sort()
-				.pop();
-			const tByDate = (records?.teachers || {})[latestTeacherDate] || {};
-			const sByDate = (records?.students || {})[latestStudentDate] || {};
-			const teacherPresent = Object.values(tByDate).filter((v) => v === "present" || v === "late").length;
-			const studentPresent = Object.values(sByDate).filter((v) => v === "present" || v === "late").length;
-			setTeacherPct(activeTeachersCount ? Math.round((teacherPresent / activeTeachersCount) * 100) : 0);
-			setStudentPct(activeStudentsCount ? Math.round((studentPresent / activeStudentsCount) * 100) : 0);
-		} catch (_e) {
+		const clear = () => {
 			setTeacherPct(0);
 			setStudentPct(0);
 			setTotalStudents(0);
 			setTotalTeachers(0);
 			setActiveStudents(0);
 			setActiveTeachers(0);
+		};
+
+		async function loadDashboard() {
+			try {
+				const [studentsRes, teachersRes] = await Promise.all([
+					fetch("/api/students", { cache: "no-store" }),
+					fetch("/api/teachers", { cache: "no-store" }),
+				]);
+				const studentsData = await studentsRes.json().catch(() => ({}));
+				const teachersData = await teachersRes.json().catch(() => ({}));
+
+				if (!studentsRes.ok) throw new Error(studentsData.message || "Could not load students.");
+				if (!teachersRes.ok) throw new Error(teachersData.message || "Could not load teachers.");
+
+				const students = Array.isArray(studentsData.students) ? studentsData.students : [];
+				const teachers = Array.isArray(teachersData.teachers) ? teachersData.teachers : [];
+				const records = JSON.parse(localStorage.getItem("attendanceRecords") || "{}");
+
+				const activeTeachersCount = activeTeachers;
+				const activeStudentsCount = activeStudents;
+
+				const latest = (bucket) => Object.keys(bucket || {}).sort().pop();
+				const presentOn = (bucket, date) =>
+					Object.values((bucket || {})[date] || {}).filter((status) => status === "present" || status === "late").length;
+
+				const teacherPresent = presentOn(records?.teachers, latest(records?.teachers));
+				const studentPresent = presentOn(records?.students, latest(records?.students));
+
+				if (cancelled) return;
+
+				setTotalTeachers(teachers.length);
+				setTotalStudents(students.length);
+				setActiveTeachers(activeTeachersCount);
+				setActiveStudents(activeStudentsCount);
+				setTeacherPct(activeTeachersCount ? Math.round((teacherPresent / activeTeachersCount) * 100) : 0);
+				setStudentPct(activeStudentsCount ? Math.round((studentPresent / activeStudentsCount) * 100) : 0);
+			} catch (error) {
+				console.error("Could not load the dashboard:", error);
+
+				if (!cancelled) clear();
+			}
 		}
-	}, [loading]);
+
+		if (loading) return undefined;
+
+		if (!user) {
+			clear();
+			return undefined;
+		}
+
+		loadDashboard();
+
+		return () => {
+			cancelled = true;
+		};
+	}, [loading, user]);
 
 	if (loading) {
 		return (
@@ -89,50 +119,18 @@ function AdminDashboard() {
 					<div className="mb-8">
 						<h2 className="text-2xl font-bold text-gray-900 mb-2">Good morning, {user?.name?.split(" ")[0] || "Admin"}! 👋</h2>
 						<div className="flex items-center space-x-6 text-sm text-gray-600">
-							{(() => {
-								try {
-									const teachers = JSON.parse(localStorage.getItem("teachers") || "[]");
-									const students = JSON.parse(localStorage.getItem("students") || "[]");
-									const records = JSON.parse(localStorage.getItem("attendanceRecords") || "{}");
-									const latestDate = Object.keys(records?.teachers || {})
-										.sort()
-										.pop();
-									const latestStudentsDate = Object.keys(records?.students || {})
-										.sort()
-										.pop();
-
-									const tByDate = (records?.teachers || {})[latestDate] || {};
-									const sByDate = (records?.students || {})[latestStudentsDate] || {};
-
-									const activeTeachersCount = teachers.filter((teacher) => teacher.employmentStatus === "active").length;
-									const activeStudentsCount = students.filter((student) => student.studentStatus === "active").length;
-
-									const teacherPresent = Object.values(tByDate).filter((v) => v === "present" || v === "late").length;
-									const studentPresent = Object.values(sByDate).filter((v) => v === "present" || v === "late").length;
-
-									const teacherPct = activeTeachersCount ? Math.round((teacherPresent / activeTeachersCount) * 100) : 0;
-									const studentPct = activeStudentsCount ? Math.round((studentPresent / activeStudentsCount) * 100) : 0;
-
-									return (
-										<>
-											<span className="flex items-center space-x-2">
-												<svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-													<path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
-												</svg>
-												<span>Teachers present: {teacherPct}%</span>
-											</span>
-											<span className="flex items-center space-x-2">
-												<svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-													<path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197m13.5-9a2.5 2.5 0 11-5 0 2.5 2.5 0 015 0z" />
-												</svg>
-												<span>Students present: {studentPct}%</span>
-											</span>
-										</>
-									);
-								} catch (_e) {
-									return null;
-								}
-							})()}
+							<span className="flex items-center space-x-2">
+								<svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+									<path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
+								</svg>
+								<span>Teachers present: {teacherPct}%</span>
+							</span>
+							<span className="flex items-center space-x-2">
+								<svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+									<path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197m13.5-9a2.5 2.5 0 11-5 0 2.5 2.5 0 015 0z" />
+								</svg>
+								<span>Students present: {studentPct}%</span>
+							</span>
 						</div>
 					</div>
 

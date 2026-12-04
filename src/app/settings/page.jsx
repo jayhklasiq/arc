@@ -4,6 +4,7 @@ import { useState } from "react";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import { useAuth } from "@/contexts/AuthContext";
 import Link from "next/link";
+import Sidebar from "@/components/Sidebar";
 
 function SettingsContent() {
 	const [activeTab, setActiveTab] = useState("profile");
@@ -18,7 +19,7 @@ function SettingsContent() {
 	];
 
 	return (
-		<div className="min-h-screen bg-[#F9FEFA] py-8">
+		<div className="min-h-screen bg-[#F9FEFA] py-8 md:ml-64">
 			<div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
 				{/* Header */}
 				<div className="bg-white shadow-lg rounded-lg overflow-hidden mb-8">
@@ -230,6 +231,7 @@ function SettingsContent() {
 export default function SettingsPage() {
 	return (
 		<ProtectedRoute>
+			<Sidebar />
 			<SettingsContent />
 		</ProtectedRoute>
 	);

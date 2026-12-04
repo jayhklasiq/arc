@@ -1,358 +1,367 @@
-'use client';
+"use client";
 
-import { useState } from 'react';
-import { useRouter } from 'next/navigation';
-import ProtectedRoute from '@/components/ProtectedRoute';
-import FormInput from '@/components/FormInput';
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import FormInput from "@/components/FormInput";
+import { validateOnboardingPayload } from "@/lib/validation/onboarding";
 
-const SECTORS = [
-  { id: 'creche', label: 'Creche' },
-  { id: 'kindergarten', label: 'Kindergarten' },
-  { id: 'nursery', label: 'Nursery' },
-  { id: 'primary', label: 'Primary' },
-  { id: 'junior_high', label: 'Junior High' },
-  { id: 'senior_high', label: 'Senior High' }
-];
+const EMPTY_FORM = {
+	schoolName: "",
+	adminFirstName: "",
+	adminLastName: "",
+	adminPhone: "",
+	adminEmailPersonal: "",
+	adminEmailSchool: "",
+};
 
 function InstitutionSetupContent() {
-  const [formData, setFormData] = useState({
-    schoolName: '',
-    yearCreated: '',
-    address: '',
-    adminFirstName: '',
-    adminLastName: '',
-    adminPhone: '',
-    adminEmail: '',
-    sectors: [],
-    numberOfTeachers: ''
-  });
-  const [errors, setErrors] = useState({});
-  const [isLoading, setIsLoading] = useState(false);
-  const router = useRouter();
+	const [formData, setFormData] = useState(EMPTY_FORM);
+	const [errors, setErrors] = useState({});
+	const [submitError, setSubmitError] = useState("");
+	const [isLoading, setIsLoading] = useState(false);
+	const [onboarded, setOnboarded] = useState(null);
+	const [access, setAccess] = useState(null);
+	const router = useRouter();
 
-  const handleChange = (e) => {
-    const { name, value } = e.target;
-    setFormData(prev => ({
-      ...prev,
-      [name]: value
-    }));
-    
-    // Clear error when user types
-    if (errors[name]) {
-      setErrors(prev => ({
-        ...prev,
-        [name]: ''
-      }));
-    }
-  };
+	const handleChange = (e) => {
+		const { name, value } = e.target;
+		setFormData((prev) => ({ ...prev, [name]: value }));
 
-  const handleSectorChange = (sectorId) => {
-    setFormData(prev => {
-      const sectors = prev.sectors.includes(sectorId)
-        ? prev.sectors.filter(id => id !== sectorId)
-        : [...prev.sectors, sectorId];
-      
-      return { ...prev, sectors };
-    });
-    
-    // Clear sectors error when user selects
-    if (errors.sectors) {
-      setErrors(prev => ({
-        ...prev,
-        sectors: ''
-      }));
-    }
-  };
+		if (errors[name]) {
+			setErrors((prev) => ({ ...prev, [name]: "" }));
+		}
+		if (submitError) setSubmitError("");
+	};
 
-  const validateForm = () => {
-    const newErrors = {};
-    const currentYear = new Date().getFullYear();
-    
-    if (!formData.schoolName.trim()) {
-      newErrors.schoolName = 'School name is required';
-    }
-    
-    if (!formData.yearCreated) {
-      newErrors.yearCreated = 'Year of creation is required';
-    } else if (formData.yearCreated < 1800 || formData.yearCreated > currentYear) {
-      newErrors.yearCreated = `Year must be between 1800 and ${currentYear}`;
-    }
-    
-    if (!formData.address.trim()) {
-      newErrors.address = 'Address is required';
-    }
-    
-    if (!formData.adminFirstName.trim()) {
-      newErrors.adminFirstName = 'Admin first name is required';
-    }
-    
-    if (!formData.adminLastName.trim()) {
-      newErrors.adminLastName = 'Admin last name is required';
-    }
-    
-    if (!formData.adminPhone.trim()) {
-      newErrors.adminPhone = 'Admin phone number is required';
-    } else if (!/^\+?[\d\s\-\(\)]{10,}$/.test(formData.adminPhone)) {
-      newErrors.adminPhone = 'Please enter a valid phone number';
-    }
-    
-    if (!formData.adminEmail) {
-      newErrors.adminEmail = 'Admin email is required';
-    } else if (!/\S+@\S+\.\S+/.test(formData.adminEmail)) {
-      newErrors.adminEmail = 'Please enter a valid email address';
-    }
-    
-    if (formData.sectors.length === 0) {
-      newErrors.sectors = 'Please select at least one sector';
-    }
-    
-    if (!formData.numberOfTeachers) {
-      newErrors.numberOfTeachers = 'Number of teachers is required';
-    } else if (formData.numberOfTeachers < 1) {
-      newErrors.numberOfTeachers = 'Number of teachers must be at least 1';
-    } else if (formData.numberOfTeachers > 10000) {
-      newErrors.numberOfTeachers = 'Please enter a reasonable number of teachers';
-    }
-    
-    setErrors(newErrors);
-    return Object.keys(newErrors).length === 0;
-  };
+	const handleSubmit = async (e) => {
+		e.preventDefault();
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    
-    if (!validateForm()) {
-      return;
-    }
-    
-    setIsLoading(true);
-    
-    try {
-      // Simulate API call
-      await new Promise(resolve => setTimeout(resolve, 2000));
-      
-      // For demo purposes, just redirect to dashboard
-      console.log('Institution setup data:', formData);
-      router.push('/profile');
-    } catch (error) {
-      console.error('Setup error:', error);
-    } finally {
-      setIsLoading(false);
-    }
-  };
+		const { errors: validationErrors } = validateOnboardingPayload(formData);
 
-  return (
-    <div className="min-h-screen bg-gray-50 py-12 px-4 sm:px-6 lg:px-8">
-      <div className="max-w-2xl mx-auto">
-        <div className="bg-white shadow-lg rounded-lg overflow-hidden">
-          <div className="bg-blue-600 px-6 py-4">
-            <h1 className="text-2xl font-bold text-white">Institution Setup</h1>
-            <p className="text-blue-100 mt-1">Complete your school's profile to get started</p>
-          </div>
-          
-          <form onSubmit={handleSubmit} className="px-6 py-8 space-y-6">
-            {/* School Information */}
-            <div className="border-b border-gray-200 pb-6">
-              <h2 className="text-lg font-semibold text-gray-900 mb-4">School Information</h2>
-              
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <FormInput
-                  id="schoolName"
-                  name="schoolName"
-                  type="text"
-                  required
-                  label="School Name"
-                  placeholder="Enter school name"
-                  value={formData.schoolName}
-                  onChange={handleChange}
-                  error={errors.schoolName}
-                />
-                
-                <FormInput
-                  id="yearCreated"
-                  name="yearCreated"
-                  type="number"
-                  required
-                  label="Year of Creation"
-                  placeholder="e.g., 1995"
-                  min="1800"
-                  max={new Date().getFullYear()}
-                  value={formData.yearCreated}
-                  onChange={handleChange}
-                  error={errors.yearCreated}
-                />
-              </div>
-              
-              <FormInput
-                id="address"
-                name="address"
-                type="text"
-                required
-                label="School Address"
-                placeholder="Enter complete address"
-                value={formData.address}
-                onChange={handleChange}
-                error={errors.address}
-              />
-            </div>
+		if (Object.keys(validationErrors).length > 0) {
+			setErrors(validationErrors);
+			return;
+		}
 
-            {/* Admin Contact Information */}
-            <div className="border-b border-gray-200 pb-6">
-              <h2 className="text-lg font-semibold text-gray-900 mb-4">Admin Contact Information</h2>
-              
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <FormInput
-                  id="adminFirstName"
-                  name="adminFirstName"
-                  type="text"
-                  required
-                  label="First Name"
-                  placeholder="Enter first name"
-                  value={formData.adminFirstName}
-                  onChange={handleChange}
-                  error={errors.adminFirstName}
-                />
-                
-                <FormInput
-                  id="adminLastName"
-                  name="adminLastName"
-                  type="text"
-                  required
-                  label="Last Name"
-                  placeholder="Enter last name"
-                  value={formData.adminLastName}
-                  onChange={handleChange}
-                  error={errors.adminLastName}
-                />
-              </div>
-              
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <FormInput
-                  id="adminPhone"
-                  name="adminPhone"
-                  type="tel"
-                  required
-                  label="Phone Number"
-                  placeholder="Enter phone number"
-                  value={formData.adminPhone}
-                  onChange={handleChange}
-                  error={errors.adminPhone}
-                />
-                
-                <FormInput
-                  id="adminEmail"
-                  name="adminEmail"
-                  type="email"
-                  required
-                  label="Email Address"
-                  placeholder="Enter email address"
-                  value={formData.adminEmail}
-                  onChange={handleChange}
-                  error={errors.adminEmail}
-                />
-              </div>
-            </div>
+		setErrors({});
+		setSubmitError("");
+		setIsLoading(true);
 
-            {/* Number of Teachers */}
-            <div className="border-b border-gray-200 pb-6">
-              <h2 className="text-lg font-semibold text-gray-900 mb-4">Staff Information</h2>
-              
-              <FormInput
-                id="numberOfTeachers"
-                name="numberOfTeachers"
-                type="number"
-                required
-                label="Number of Teachers"
-                placeholder="Enter current number of teachers"
-                min="1"
-                max="10000"
-                value={formData.numberOfTeachers}
-                onChange={handleChange}
-                error={errors.numberOfTeachers}
-              />
-            </div>
+		try {
+			const res = await fetch("/api/onboarding", {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify(formData),
+			});
 
-            {/* Sectors Covered */}
-            <div>
-              <h2 className="text-lg font-semibold text-gray-900 mb-4">Sectors Covered</h2>
-              <p className="text-sm text-gray-600 mb-4">Select all educational levels your institution covers (at least one required)</p>
-              
-              <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
-                {SECTORS.map((sector) => (
-                  <label
-                    key={sector.id}
-                    className={`relative flex items-center p-3 border rounded-lg cursor-pointer hover:bg-gray-50 transition-colors ${
-                      formData.sectors.includes(sector.id)
-                        ? 'border-blue-500 bg-blue-50'
-                        : 'border-gray-300'
-                    }`}
-                  >
-                    <input
-                      type="checkbox"
-                      className="sr-only"
-                      checked={formData.sectors.includes(sector.id)}
-                      onChange={() => handleSectorChange(sector.id)}
-                    />
-                    <div className={`w-4 h-4 rounded border-2 mr-3 flex items-center justify-center ${
-                      formData.sectors.includes(sector.id)
-                        ? 'border-blue-500 bg-blue-500'
-                        : 'border-gray-300'
-                    }`}>
-                      {formData.sectors.includes(sector.id) && (
-                        <svg className="w-3 h-3 text-white" fill="currentColor" viewBox="0 0 20 20">
-                          <path fillRule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clipRule="evenodd" />
-                        </svg>
-                      )}
-                    </div>
-                    <span className={`text-sm font-medium ${
-                      formData.sectors.includes(sector.id)
-                        ? 'text-blue-700'
-                        : 'text-gray-700'
-                    }`}>
-                      {sector.label}
-                    </span>
-                  </label>
-                ))}
-              </div>
-              
-              {errors.sectors && (
-                <p className="mt-2 text-sm text-red-600">{errors.sectors}</p>
-              )}
-            </div>
+			let data = {};
+			try {
+				data = await res.json();
+			} catch (_error) {
+				data = {};
+			}
 
-            {/* Submit Button */}
-            <div className="pt-6">
-              <button
-                type="submit"
-                disabled={isLoading}
-                className={`w-full flex justify-center py-3 px-4 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 transition-colors ${
-                  isLoading ? 'opacity-70 cursor-not-allowed' : ''
-                }`}
-              >
-                {isLoading ? (
-                  <div className="flex items-center">
-                    <svg className="animate-spin -ml-1 mr-3 h-5 w-5 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                    </svg>
-                    Setting up institution...
-                  </div>
-                ) : (
-                  'Complete Setup'
-                )}
-              </button>
-            </div>
-          </form>
-        </div>
-      </div>
-    </div>
-  );
+			if (!res.ok) {
+				if (data.errors) setErrors(data.errors);
+				setSubmitError(data.message || "Onboarding failed. Please try again.");
+				return;
+			}
+
+			// No session is created here: the admin signs in from the email we
+			// send, so onboarding never lands anyone in the school dashboard.
+			setAccess(data.access || null);
+			setOnboarded({
+				institution: data.institution,
+				admin: data.admin,
+				onboardedBy: data.institution.onboardedBy || null,
+			});
+		} catch (error) {
+			console.error("Onboarding error:", error);
+			setSubmitError("Could not reach the server. Check your connection and try again.");
+		} finally {
+			setIsLoading(false);
+		}
+	};
+
+	if (onboarded) {
+		const { institution, admin, onboardedBy } = onboarded;
+
+		return (
+			<div className="min-h-screen bg-gray-50 py-12 px-4 sm:px-6 lg:px-8">
+				<div className="max-w-2xl mx-auto bg-white shadow-lg rounded-lg overflow-hidden">
+					<div className="bg-[#037764] px-6 py-8 text-white">
+						<div className="w-12 h-12 bg-white/15 rounded-full flex items-center justify-center mb-4">
+							<svg className="w-7 h-7" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+								<path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+							</svg>
+						</div>
+						<h1 className="text-2xl font-bold">{institution.name} is onboarded</h1>
+						<p className="text-white/80 mt-1">
+							A sign-in link and a 6-character code were emailed to the administrator addresses below.
+						</p>
+					</div>
+
+					<div className="px-6 py-8 space-y-6">
+						<div>
+							<h2 className="text-lg font-semibold text-gray-900 mb-4">School</h2>
+							<dl className="divide-y divide-gray-100 border border-gray-200 rounded-lg">
+								<div className="flex justify-between gap-4 px-4 py-3">
+									<dt className="text-sm text-gray-500">School name</dt>
+									<dd className="text-sm font-medium text-gray-900 text-right">{institution.name}</dd>
+								</div>
+								<div className="flex justify-between gap-4 px-4 py-3">
+									<dt className="text-sm text-gray-500">School email domain</dt>
+									<dd className="text-sm font-medium text-gray-900 text-right">@{institution.emailDomain}</dd>
+								</div>
+								<div className="flex justify-between gap-4 px-4 py-3">
+									<dt className="text-sm text-gray-500">Institution ID</dt>
+									<dd className="text-xs font-mono text-gray-700 text-right break-all">{institution.id}</dd>
+								</div>
+							</dl>
+						</div>
+
+						<div>
+							<h2 className="text-lg font-semibold text-gray-900 mb-4">Administrator</h2>
+							<dl className="divide-y divide-gray-100 border border-gray-200 rounded-lg">
+								<div className="flex justify-between gap-4 px-4 py-3">
+									<dt className="text-sm text-gray-500">Name</dt>
+									<dd className="text-sm font-medium text-gray-900 text-right">{admin.name}</dd>
+								</div>
+								<div className="flex justify-between gap-4 px-4 py-3">
+									<dt className="text-sm text-gray-500">School email</dt>
+									<dd className="text-sm font-medium text-gray-900 text-right break-all">{admin.email}</dd>
+								</div>
+								<div className="flex justify-between gap-4 px-4 py-3">
+									<dt className="text-sm text-gray-500">Personal email</dt>
+									<dd className="text-sm font-medium text-gray-900 text-right break-all">{admin.personalEmail}</dd>
+								</div>
+								<div className="flex justify-between gap-4 px-4 py-3">
+									<dt className="text-sm text-gray-500">Phone</dt>
+									<dd className="text-sm font-medium text-gray-900 text-right">{admin.phone}</dd>
+								</div>
+							</dl>
+						</div>
+
+						<div>
+							<h2 className="text-lg font-semibold text-gray-900 mb-4">Access</h2>
+							<ul className="divide-y divide-gray-100 border border-gray-200 rounded-lg">
+								{(access?.recipients || []).map((recipient) => (
+									<li key={recipient.email} className="flex justify-between gap-4 px-4 py-3">
+										<span className="text-sm text-gray-900 break-all">{recipient.email}</span>
+										<span className="text-xs font-medium text-gray-500">
+											{recipient.delivered ? "Sent" : "Not sent"}
+										</span>
+									</li>
+								))}
+								{!access?.recipients?.length && (
+									<li className="px-4 py-3 text-sm text-gray-900 break-all">
+										{admin.personalEmail} and {admin.email}
+									</li>
+								)}
+							</ul>
+							<p className="text-xs text-gray-500 mt-2">
+								The link and code expire in 15 minutes and work once. There is no password — sign in
+								with either address.
+							</p>
+							{access && !access.delivered && (
+								<p className="text-xs text-gray-500 mt-1">
+									Email delivery is not set up yet. In development the link and code are printed in
+									the terminal running the server.
+								</p>
+							)}
+						</div>
+
+						<div className="flex flex-col sm:flex-row gap-3 pt-2">
+							{onboardedBy && (
+								<button
+									type="button"
+									onClick={() => router.push("/platform")}
+									className="flex-1 flex justify-center py-3 px-4 rounded-md shadow-sm text-sm font-medium text-white bg-[#037764] hover:bg-[#025a4a] focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-[#037764]"
+								>
+									View onboarded schools
+								</button>
+							)}
+							<button
+								type="button"
+								onClick={() => router.push("/login")}
+								className={`flex-1 flex justify-center py-3 px-4 rounded-md text-sm font-medium focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-[#037764] ${
+									onboardedBy
+										? "border border-gray-300 text-gray-700 bg-white hover:bg-gray-50"
+										: "shadow-sm text-white bg-[#037764] hover:bg-[#025a4a]"
+								}`}
+							>
+								Go to sign in
+							</button>
+							<button
+								type="button"
+								onClick={() => {
+									setOnboarded(null);
+									setAccess(null);
+									setFormData(EMPTY_FORM);
+								}}
+								className="flex-1 flex justify-center py-3 px-4 rounded-md border border-gray-300 text-sm font-medium text-gray-700 bg-white hover:bg-gray-50"
+							>
+								Onboard another school
+							</button>
+						</div>
+					</div>
+				</div>
+			</div>
+		);
+	}
+
+	return (
+		<div className="min-h-screen bg-gray-50 py-12 px-4 sm:px-6 lg:px-8">
+			<div className="max-w-2xl mx-auto">
+				<div className="bg-white shadow-lg rounded-lg overflow-hidden">
+					<div className="bg-[#037764] px-6 py-4">
+						<h1 className="text-2xl font-bold text-white">Onboard your school</h1>
+						<p className="text-white/80 mt-1">Tell us about the school and its first administrator</p>
+					</div>
+
+					<form onSubmit={handleSubmit} className="px-6 py-8 space-y-8" noValidate>
+						{submitError && (
+							<div className="bg-red-50 border-l-4 border-red-400 p-4">
+								<p className="text-sm text-red-700">{submitError}</p>
+							</div>
+						)}
+
+						{/* School */}
+						<div>
+							<h2 className="text-lg font-semibold text-gray-900 mb-1">School</h2>
+							<p className="text-sm text-gray-600 mb-4">The name the school uses in Arc Education.</p>
+
+							<FormInput
+								id="schoolName"
+								name="schoolName"
+								type="text"
+								required
+								label="School name"
+								placeholder="e.g. Accra Grammar School"
+								value={formData.schoolName}
+								onChange={handleChange}
+								error={errors.schoolName}
+								autoComplete="organization"
+							/>
+						</div>
+
+						{/* Administrator */}
+						<div className="border-t border-gray-200 pt-6">
+							<h2 className="text-lg font-semibold text-gray-900 mb-1">Administrator</h2>
+							<p className="text-sm text-gray-600 mb-4">The first admin account for this school.</p>
+
+							<div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+								<FormInput
+									id="adminFirstName"
+									name="adminFirstName"
+									type="text"
+									required
+									label="First name"
+									placeholder="Enter first name"
+									value={formData.adminFirstName}
+									onChange={handleChange}
+									error={errors.adminFirstName}
+									autoComplete="given-name"
+								/>
+
+								<FormInput
+									id="adminLastName"
+									name="adminLastName"
+									type="text"
+									required
+									label="Last name"
+									placeholder="Enter last name"
+									value={formData.adminLastName}
+									onChange={handleChange}
+									error={errors.adminLastName}
+									autoComplete="family-name"
+								/>
+							</div>
+
+							<FormInput
+								id="adminPhone"
+								name="adminPhone"
+								type="tel"
+								required
+								label="Phone number"
+								placeholder="e.g. +233 20 123 4567"
+								value={formData.adminPhone}
+								onChange={handleChange}
+								error={errors.adminPhone}
+								autoComplete="tel"
+							/>
+						</div>
+
+						{/* Emails */}
+						<div className="border-t border-gray-200 pt-6">
+							<h2 className="text-lg font-semibold text-gray-900 mb-1">Administrator emails</h2>
+							<p className="text-sm text-gray-600 mb-4">
+								Two emails are required: a personal one for account recovery, and one issued by the school.
+							</p>
+
+							<FormInput
+								id="adminEmailPersonal"
+								name="adminEmailPersonal"
+								type="email"
+								required
+								label="Personal email"
+								placeholder="e.g. kwame.mensah@gmail.com"
+								value={formData.adminEmailPersonal}
+								onChange={handleChange}
+								error={errors.adminEmailPersonal}
+								autoComplete="email"
+							/>
+
+							<FormInput
+								id="adminEmailSchool"
+								name="adminEmailSchool"
+								type="email"
+								required
+								label="School email"
+								placeholder="e.g. kwame.mensah@accragrammar.edu.gh"
+								value={formData.adminEmailSchool}
+								onChange={handleChange}
+								error={errors.adminEmailSchool}
+								autoComplete="off"
+							/>
+
+							<p className="text-xs text-gray-500 -mt-2">
+								The school email must use the school&apos;s own domain. Free providers such as gmail.com
+								cannot be used, and it must differ from the personal email. This domain identifies the
+								school and will be used for future staff accounts.
+							</p>
+						</div>
+
+						<div>
+							<button
+								type="submit"
+								disabled={isLoading}
+								className={`w-full flex justify-center py-3 px-4 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-[#037764] hover:bg-[#025a4a] focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-[#037764] transition-colors ${
+									isLoading ? "opacity-70 cursor-not-allowed" : ""
+								}`}
+							>
+								{isLoading ? (
+									<span className="flex items-center">
+										<svg className="animate-spin -ml-1 mr-3 h-5 w-5 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+											<circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+											<path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+										</svg>
+										Onboarding school...
+									</span>
+								) : (
+									"Onboard school"
+								)}
+							</button>
+						</div>
+					</form>
+				</div>
+			</div>
+		</div>
+	);
 }
 
 export default function InstitutionSetupPage() {
-  return (
-    <ProtectedRoute>
-      <InstitutionSetupContent />
-    </ProtectedRoute>
-  );
+	// Onboarding happens before an account exists, so this page cannot require a
+	// signed-in user; it creates the session on completion instead.
+	return <InstitutionSetupContent />;
 }
