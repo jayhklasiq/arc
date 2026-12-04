@@ -31,6 +31,6 @@ Open [http://localhost:3000](http://localhost:3000). Onboarding a school creates
 
 - Students, teachers and the timetable are imported from CSV or Excel; the import dialog lists the column order and the date and time formats it accepts.
 - A timetable import adds or updates only the slots it names; it never clears a slot or removes a record.
-- Attendance is recorded in the browser (`attendanceRecords`), so it is per browser and not shared between staff.
+- Attendance is saved in MongoDB, so every staff device marks the same records; administrators mark teachers and teachers mark the students they can see.
 
 `.env.local` is gitignored.

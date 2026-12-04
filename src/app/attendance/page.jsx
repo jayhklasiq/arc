@@ -5,26 +5,6 @@ import ProtectedRoute from "@/components/ProtectedRoute";
 import { useAuth } from "@/contexts/AuthContext";
 import Sidebar from "@/components/Sidebar";
 
-function loadAttendanceRecords() {
-	try {
-		const raw = localStorage.getItem("attendanceRecords");
-		if (!raw) {
-			return { students: {}, teachers: {} };
-		}
-		const parsed = JSON.parse(raw);
-		return {
-			students: parsed.students || {},
-			teachers: parsed.teachers || {},
-		};
-	} catch (e) {
-		return { students: {}, teachers: {} };
-	}
-}
-
-function saveAttendanceRecords(records) {
-	localStorage.setItem("attendanceRecords", JSON.stringify(records));
-}
-
 function AttendanceContent() {
 	const { user } = useAuth();
 	const role = user?.role;
@@ -48,6 +28,7 @@ function AttendanceContent() {
 	const [people, setPeople] = useState([]);
 	const [statuses, setStatuses] = useState({}); // id -> present|absent|late
 	const [isLoading, setIsLoading] = useState(true);
+	const [isSaving, setIsSaving] = useState(false);
 
 	// Load the people this role marks: teachers for an admin, students for a teacher.
 	useEffect(() => {
@@ -80,13 +61,33 @@ function AttendanceContent() {
 		};
 	}, [isAdmin, isTeacher]);
 
-	// Load statuses for the selected date
+	// Load the statuses already recorded for the selected date.
 	useEffect(() => {
-		const records = loadAttendanceRecords();
-		const bucket = isAdmin ? records.teachers : records.students;
-		const byDate = bucket[date] || {};
-		setStatuses(byDate);
-	}, [date, isAdmin]);
+		let cancelled = false;
+
+		async function loadStatuses() {
+			try {
+				const res = await fetch(`/api/attendance?date=${encodeURIComponent(date)}`, {
+					cache: "no-store",
+				});
+				const data = await res.json().catch(() => ({}));
+
+				if (!res.ok) throw new Error(data.message || "Could not load attendance.");
+
+				if (!cancelled) setStatuses(data.records || {});
+			} catch (error) {
+				console.error("Could not load attendance:", error);
+
+				if (!cancelled) setStatuses({});
+			}
+		}
+
+		if (isAdmin || isTeacher) loadStatuses();
+
+		return () => {
+			cancelled = true;
+		};
+	}, [date, isAdmin, isTeacher]);
 
 	const totals = useMemo(() => {
 		const total = people.length;
@@ -118,14 +119,26 @@ function AttendanceContent() {
 		setStatuses(next);
 	};
 
-	const handleSave = () => {
-		const records = loadAttendanceRecords();
-		const key = isAdmin ? "teachers" : "students";
-		const bucket = { ...(records[key] || {}) };
-		bucket[date] = { ...(bucket[date] || {}), ...statuses };
-		records[key] = bucket;
-		saveAttendanceRecords(records);
-		alert("Attendance saved.");
+	const handleSave = async () => {
+		setIsSaving(true);
+
+		try {
+			const res = await fetch("/api/attendance", {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ date, records: statuses }),
+			});
+			const data = await res.json().catch(() => ({}));
+
+			if (!res.ok) throw new Error(data.message || "Could not save attendance.");
+
+			alert(data.message || "Attendance saved.");
+		} catch (error) {
+			console.error("Could not save attendance:", error);
+			alert(error.message);
+		} finally {
+			setIsSaving(false);
+		}
 	};
 
 	return (
@@ -169,8 +182,8 @@ function AttendanceContent() {
 								Mark all Late
 							</button>
 						</div>
-						<button onClick={handleSave} className="px-4 py-2 bg-[#037764] text-white rounded-md text-sm hover:bg-[#025a4a]">
-							Save
+						<button onClick={handleSave} disabled={isSaving} className="px-4 py-2 bg-[#037764] text-white rounded-md text-sm hover:bg-[#025a4a] disabled:opacity-60 disabled:cursor-not-allowed">
+							{isSaving ? "Saving…" : "Save"}
 						</button>
 					</div>
 

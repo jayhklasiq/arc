@@ -27,8 +27,8 @@ function AdminDashboard() {
 		}
 	}, [user, loading, router]);
 
-	// The school's records come from MongoDB. Attendance is still marked on this
-	// device, so the percentages come from the browser's attendance records.
+	// The school's records and attendance both come from MongoDB, so the
+	// percentages count what every staff device has marked.
 	useEffect(() => {
 		let cancelled = false;
 
@@ -43,22 +43,25 @@ function AdminDashboard() {
 
 		async function loadDashboard() {
 			try {
-				const [studentsRes, teachersRes] = await Promise.all([
+				const [studentsRes, teachersRes, attendanceRes] = await Promise.all([
 					fetch("/api/students", { cache: "no-store" }),
 					fetch("/api/teachers", { cache: "no-store" }),
+					fetch("/api/attendance/history", { cache: "no-store" }),
 				]);
 				const studentsData = await studentsRes.json().catch(() => ({}));
 				const teachersData = await teachersRes.json().catch(() => ({}));
+				const attendanceData = await attendanceRes.json().catch(() => ({}));
 
 				if (!studentsRes.ok) throw new Error(studentsData.message || "Could not load students.");
 				if (!teachersRes.ok) throw new Error(teachersData.message || "Could not load teachers.");
+				if (!attendanceRes.ok) throw new Error(attendanceData.message || "Could not load attendance.");
 
 				const students = Array.isArray(studentsData.students) ? studentsData.students : [];
 				const teachers = Array.isArray(teachersData.teachers) ? teachersData.teachers : [];
-				const records = JSON.parse(localStorage.getItem("attendanceRecords") || "{}");
+				const records = attendanceData || {};
 
-				const activeTeachersCount = activeTeachers;
-				const activeStudentsCount = activeStudents;
+				const activeTeachersCount = teachers.filter((teacher) => teacher.employmentStatus === "active").length;
+				const activeStudentsCount = students.filter((student) => student.studentStatus === "active").length;
 
 				const latest = (bucket) => Object.keys(bucket || {}).sort().pop();
 				const presentOn = (bucket, date) =>
@@ -73,8 +76,16 @@ function AdminDashboard() {
 				setTotalStudents(students.length);
 				setActiveTeachers(activeTeachersCount);
 				setActiveStudents(activeStudentsCount);
-				setTeacherPct(activeTeachersCount ? Math.round((teacherPresent / activeTeachersCount) * 100) : 0);
-				setStudentPct(activeStudentsCount ? Math.round((studentPresent / activeStudentsCount) * 100) : 0);
+				setTeacherPct(
+					activeTeachersCount
+						? Math.min(100, Math.round((teacherPresent / activeTeachersCount) * 100))
+						: 0
+				);
+				setStudentPct(
+					activeStudentsCount
+						? Math.min(100, Math.round((studentPresent / activeStudentsCount) * 100))
+						: 0
+				);
 			} catch (error) {
 				console.error("Could not load the dashboard:", error);
 

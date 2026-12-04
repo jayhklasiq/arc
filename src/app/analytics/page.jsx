@@ -7,16 +7,6 @@ import Sidebar from "@/components/Sidebar";
 import { useAuth } from "@/contexts/AuthContext";
 import { EMPTY_ANALYTICS, buildSchoolAnalytics } from "@/lib/analytics";
 
-// Teachers and students come from MongoDB through the API; attendance is still
-// kept in this browser, so those records are read from storage here.
-const readStored = (key, fallback) => {
-	try {
-		return JSON.parse(localStorage.getItem(key)) ?? fallback;
-	} catch (_error) {
-		return fallback;
-	}
-};
-
 function AnalyticsContent() {
 	const { user } = useAuth();
 	const router = useRouter();
@@ -32,13 +22,17 @@ function AnalyticsContent() {
 		setLoadError("");
 
 		try {
-			const [teachersRes, studentsRes] = await Promise.all([
+			// People and attendance both come from MongoDB, so every staff device's
+			// marks are counted here.
+			const [teachersRes, studentsRes, attendanceRes] = await Promise.all([
 				fetch("/api/teachers", { cache: "no-store" }),
 				fetch("/api/students", { cache: "no-store" }),
+				fetch("/api/attendance/history", { cache: "no-store" }),
 			]);
-			const [teachersData, studentsData] = await Promise.all([
+			const [teachersData, studentsData, attendanceData] = await Promise.all([
 				teachersRes.json().catch(() => ({})),
 				studentsRes.json().catch(() => ({})),
+				attendanceRes.json().catch(() => ({})),
 			]);
 
 			if (!teachersRes.ok) {
@@ -49,11 +43,15 @@ function AnalyticsContent() {
 				throw new Error(studentsData.message || "Could not load the school's students.");
 			}
 
+			if (!attendanceRes.ok) {
+				throw new Error(attendanceData.message || "Could not load the school's attendance.");
+			}
+
 			setAnalyticsData(
 				buildSchoolAnalytics({
 					teachers: Array.isArray(teachersData.teachers) ? teachersData.teachers : [],
 					students: Array.isArray(studentsData.students) ? studentsData.students : [],
-					attendance: readStored("attendanceRecords", {}),
+					attendance: attendanceData,
 				})
 			);
 		} catch (error) {

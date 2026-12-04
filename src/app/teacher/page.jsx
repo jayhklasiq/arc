@@ -24,32 +24,44 @@ function StudentDashboard() {
 	const [attendanceSummary, setAttendanceSummary] = useState({ daysRecorded: 0, present: 0, absent: 0 });
 	const [sidebarOpen, setSidebarOpen] = useState(true);
 
+	// The API returns only this teacher's own records, one status per date.
 	useEffect(() => {
-		try {
-			const recordsRaw = localStorage.getItem("attendanceRecords");
-			// The signed-in teacher's id is the same id the attendance page marks.
-			if (!recordsRaw || !user?.id) {
-				setAttendanceSummary({ daysRecorded: 0, present: 0, absent: 0 });
-				return;
-			}
-			const records = JSON.parse(recordsRaw);
-			const byDate = records?.teachers || {};
-			let daysRecorded = 0;
-			let present = 0;
-			let absent = 0;
-			for (const dateKey of Object.keys(byDate)) {
-				const map = byDate[dateKey] || {};
-				const status = map[user.id];
-				if (status) {
+		let cancelled = false;
+
+		async function loadAttendance() {
+			try {
+				const res = await fetch("/api/attendance/history", { cache: "no-store" });
+				const data = await res.json().catch(() => ({}));
+
+				if (!res.ok) throw new Error(data.message || "Could not load your attendance.");
+
+				let daysRecorded = 0;
+				let present = 0;
+				let absent = 0;
+
+				for (const statuses of Object.values(data.teachers || {})) {
+					const status = Object.values(statuses || {})[0];
+
+					if (!status) continue;
+
 					daysRecorded += 1;
 					if (status === "present" || status === "late") present += 1;
 					if (status === "absent") absent += 1;
 				}
+
+				if (!cancelled) setAttendanceSummary({ daysRecorded, present, absent });
+			} catch (error) {
+				console.error("Could not load your attendance:", error);
+
+				if (!cancelled) setAttendanceSummary({ daysRecorded: 0, present: 0, absent: 0 });
 			}
-			setAttendanceSummary({ daysRecorded, present, absent });
-		} catch (_e) {
-			setAttendanceSummary({ daysRecorded: 0, present: 0, absent: 0 });
 		}
+
+		if (user) loadAttendance();
+
+		return () => {
+			cancelled = true;
+		};
 	}, [user]);
 
 	if (loading) {

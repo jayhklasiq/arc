@@ -22,31 +22,44 @@ function StudentDashboard() {
 		}
 	}, [user, loading, router]);
 
+	// The API returns only this student's own records, one status per date.
 	useEffect(() => {
-		try {
-			const raw = localStorage.getItem("attendanceRecords");
-			if (!raw || !user?.studentId) {
-				setSummary({ daysRecorded: 0, present: 0, absent: 0 });
-				return;
-			}
-			const records = JSON.parse(raw);
-			const byDate = records?.students || {};
-			let daysRecorded = 0;
-			let present = 0;
-			let absent = 0;
-			for (const dateKey of Object.keys(byDate)) {
-				const map = byDate[dateKey] || {};
-				const status = map[user.studentId];
-				if (status) {
+		let cancelled = false;
+
+		async function loadAttendance() {
+			try {
+				const res = await fetch("/api/attendance/history", { cache: "no-store" });
+				const data = await res.json().catch(() => ({}));
+
+				if (!res.ok) throw new Error(data.message || "Could not load your attendance.");
+
+				let daysRecorded = 0;
+				let present = 0;
+				let absent = 0;
+
+				for (const statuses of Object.values(data.students || {})) {
+					const status = Object.values(statuses || {})[0];
+
+					if (!status) continue;
+
 					daysRecorded += 1;
 					if (status === "present" || status === "late") present += 1;
 					if (status === "absent") absent += 1;
 				}
+
+				if (!cancelled) setSummary({ daysRecorded, present, absent });
+			} catch (error) {
+				console.error("Could not load your attendance:", error);
+
+				if (!cancelled) setSummary({ daysRecorded: 0, present: 0, absent: 0 });
 			}
-			setSummary({ daysRecorded, present, absent });
-		} catch (_e) {
-			setSummary({ daysRecorded: 0, present: 0, absent: 0 });
 		}
+
+		if (user) loadAttendance();
+
+		return () => {
+			cancelled = true;
+		};
 	}, [user]);
 
 	if (loading) {

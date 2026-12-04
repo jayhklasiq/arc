@@ -102,13 +102,16 @@ The JSON file store was replaced with MongoDB Atlas.
 ## 9. Attendance
 
 - Reworked `src/app/attendance/page.jsx`: the people being marked are now fetched from `/api/teachers` (administrators marking staff) or `/api/students` (teachers marking students, already filtered by what they may see), instead of reading `localStorage` lists.
-- Attendance records remain in the browser under `attendanceRecords` as `{ students, teachers }`, keyed by person id and date, so a date keeps its own statuses; administrators mark teachers and teachers mark students.
+- Added `src/lib/validation/attendance.js` and `src/lib/server/attendance.js`: one record per school, date, person type and person, holding the status (`present`, `absent`, `late`), who marked it and when. Saving upserts, so marking a date again replaces that day's statuses instead of adding rows.
+- Added `GET /api/attendance?date=YYYY-MM-DD` (the statuses already recorded for one date), `POST /api/attendance` (saves one date's marking) and `GET /api/attendance/history` (every recorded date, in the `{ teachers, students }` shape the pages and analytics already use).
+- Attendance moved from `localStorage` to MongoDB: administrators mark teachers and read the whole school's history, teachers mark only the students they may see and read only their own record, and a student reads only their own record. Staff on different devices now share one set of records, so analytics counts every device's marks.
+- Updated `src/app/attendance/page.jsx` to load and save through the API; the marking screen itself is unchanged, and Save now reports a failed request instead of only confirming success.
 - The page is wrapped in the sidebar shell and shows explicit "Mark Teachers' Attendance" / "Mark Students' Attendance" copy.
 
 ## 10. Analytics
 
 - Added `src/lib/analytics.js`: a pure module that computes student and teacher totals by status, average ages, students per class, subject distribution, 7-day teacher and student attendance histories, the best and worst attendance day across both, staff turnover and student retention.
-- Rewrote `src/app/analytics/page.jsx`: administrator-only, loads teachers and students from the API and attendance from browser storage, and has denied, error and empty states.
+- Rewrote `src/app/analytics/page.jsx`: administrator-only, loads teachers, students and attendance from the API, and has denied, error and empty states.
 
 ## 11. Shared shell, navigation and design system
 
@@ -141,7 +144,8 @@ The JSON file store was replaced with MongoDB Atlas.
 - `/timetable` returned 200, and `GET /api/timetables` returned 401 when signed out.
 - The timetable time parser was exercised directly with `node` (accepted periods 1 and 3, whole-slot starts and Excel fractions; rejected break, lunch, an out-of-hours time and blank text).
 - Earlier pages and routes were probed over HTTP while they were built.
-- Not done: a signed-in end-to-end import run (no test accounts were used), a browser visual review of the new screens, and any automated test suite (none is installed). The README still describes the old `localStorage` stack and has not been updated.
+- Not done: a signed-in end-to-end import run (no test accounts were used), a browser visual review of the new screens, and any automated test suite (none is installed).
+- After attendance moved to MongoDB: `npx next lint` and `npm run build` both pass, and the three attendance endpoints answer 401 when signed out. Not done: marking a date and reading it back with a real signed-in account.
 
 ## 15. Repository notes for this commit
 
@@ -162,6 +166,7 @@ The JSON file store was replaced with MongoDB Atlas.
 | `src/lib/server/syllabi.js` | Syllabus CRUD and week topics |
 | `src/lib/server/lessonPlans.js` | Lesson note workflow and review |
 | `src/lib/server/timetables.js` | Timetable visibility, slot saving and whole-school import |
+| `src/lib/server/attendance.js` | Attendance marking, date reads and scoped history |
 | `src/lib/validation/onboarding.js` | Onboarding form/API rules |
 | `src/lib/validation/demo.js` | Demo request rules |
 | `src/lib/validation/teacher.js` | Teacher rules and CSV row reader |
@@ -169,6 +174,7 @@ The JSON file store was replaced with MongoDB Atlas.
 | `src/lib/validation/syllabus.js` | Syllabus rules and list cleaning |
 | `src/lib/validation/lessonPlan.js` | Lesson note rules |
 | `src/lib/validation/timetable.js` | Timetable slot and import-row rules |
+| `src/lib/validation/attendance.js` | Attendance date and status rules |
 | `src/lib/validation/dates.js` | Date parsing/formatting, Excel day counts |
 | `src/lib/classes.js` | Class list, canonical names and aliases |
 | `src/lib/timetable.js` | School day, slots and time-cell parsing |
@@ -221,7 +227,7 @@ The JSON file store was replaced with MongoDB Atlas.
 | `src/app/lesson-plans/add/page.jsx` | Create a lesson note |
 | `src/app/lesson-plans/edit/page.jsx` | Edit, submit and review a lesson note |
 | `src/app/lesson-plans/view/page.jsx` | Read a lesson note and its review panel |
-| `src/app/attendance/page.jsx` | Attendance from the API, sidebar and role copy |
+| `src/app/attendance/page.jsx` | Attendance marking from the API, sidebar and role copy |
 | `src/app/analytics/page.jsx` | Admin analytics from the pure aggregation |
 | `src/app/institution-setup/page.jsx` | Onboarding form and confirmation |
 | `src/app/settings/page.jsx` | Sidebar shell and spacing |

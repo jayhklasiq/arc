@@ -1,6 +1,6 @@
 // Pure aggregation behind the school analytics page. The page passes in the
-// teachers it fetched from the API and the students and attendance records this
-// browser holds, so nothing here touches React, fetch or storage.
+// teachers, students and attendance buckets it fetched from the API, so nothing
+// here touches React, fetch or storage.
 
 const DAYS_SHOWN = 7;
 

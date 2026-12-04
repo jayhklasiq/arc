@@ -72,6 +72,13 @@ export function ensureIndexes() {
 					{ institutionId: 1, class: 1, day: 1, slot: 1 },
 					{ unique: true }
 				),
+				// One status per school, date and person, so marking a date again
+				// updates that person's row instead of adding another.
+				db.collection("attendance").createIndex(
+					{ institutionId: 1, personType: 1, date: 1, personId: 1 },
+					{ unique: true }
+				),
+				db.collection("attendance").createIndex({ institutionId: 1, personType: 1, date: 1 }),
 				// Sign-in challenges and sessions are deleted by MongoDB once they
 				// expire, so neither table grows without bound.
 				db.collection("signInTokens").createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
