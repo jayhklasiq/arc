@@ -72,8 +72,14 @@ if (existing && existing.role !== "platform-admin" && existing.institutionId) {
 
 const now = new Date().toISOString();
 
+// The account may already exist under a different work address while already
+// holding this personal address. It is then updated by id: filtering by email
+// would not match it and the upsert would insert a second account for the same
+// person, which sign-in cannot tell apart.
+const filter = existing?.id ? { id: existing.id } : { email: OWNER.email };
+
 await users.updateOne(
-	{ email: OWNER.email },
+	filter,
 	{
 		$set: {
 			firstName: OWNER.firstName,

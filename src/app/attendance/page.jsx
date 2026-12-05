@@ -27,7 +27,6 @@ function AttendanceContent() {
 	const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
 	const [people, setPeople] = useState([]);
 	const [statuses, setStatuses] = useState({}); // id -> present|absent|late
-	const [isLoading, setIsLoading] = useState(true);
 	const [isSaving, setIsSaving] = useState(false);
 	// "loading" | "ready" | "error" — Save stays off until the selected date loads.
 	const [statusesState, setStatusesState] = useState("loading");
@@ -45,7 +44,6 @@ function AttendanceContent() {
 
 		async function loadPeople() {
 			const list = isAdmin ? "teachers" : "students";
-			setIsLoading(true);
 			setPeopleState("loading");
 			setPeopleError("");
 
@@ -65,8 +63,6 @@ function AttendanceContent() {
 				setPeople([]);
 				setPeopleError(error.message || `Could not load ${list}.`);
 				setPeopleState("error");
-			} finally {
-				if (!cancelled) setIsLoading(false);
 			}
 		}
 
@@ -184,7 +180,19 @@ function AttendanceContent() {
 							<h1 className="text-2xl font-bold text-gray-900">{isAdmin ? "Mark Teachers' Attendance" : "Mark Students' Attendance"}</h1>
 							<p className="text-gray-600 mt-1">Select a date and update statuses for each {isAdmin ? "teacher" : "student"}.</p>
 						</div>
-						<input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-[#037764]" />
+						<label
+							htmlFor="attendance-date"
+							className="flex items-center gap-2 text-sm text-gray-700"
+						>
+							Date
+							<input
+								id="attendance-date"
+								type="date"
+								value={date}
+								onChange={(e) => setDate(e.target.value)}
+								className="px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-[#037764]"
+							/>
+						</label>
 					</div>
 				</div>
 
