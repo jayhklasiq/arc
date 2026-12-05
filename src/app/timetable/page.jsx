@@ -123,6 +123,26 @@ function TimetableContent() {
 		);
 	}, [teachers, editing?.subject]);
 
+	const selectedTeacher = useMemo(
+		() => teachers.find((teacher) => teacher.id === editing?.teacherId) || null,
+		[teachers, editing?.teacherId]
+	);
+
+	// The subjects the selected teacher offers, normalised to a de-duplicated
+	// list. Empty when the teacher has no recorded subjects.
+	const teacherSubjects = useMemo(
+		() => (selectedTeacher?.subjectsTaught || []).filter(Boolean),
+		[selectedTeacher]
+	);
+
+	// Picking the teacher first works the other way round: the subject
+	// suggestions narrow to the subjects that teacher offers.
+	const subjectOptions = useMemo(() => {
+		if (teacherSubjects.length === 0) return subjectSuggestions;
+
+		return [...new Set(teacherSubjects)].sort((left, right) => left.localeCompare(right));
+	}, [teacherSubjects, subjectSuggestions]);
+
 	const entryFor = (day, slot) => classEntries.find((entry) => entry.day === day && entry.slot === slot);
 	const editingEntry = editing ? entryFor(editing.day, editing.slot) : null;
 
@@ -540,10 +560,15 @@ function TimetableContent() {
 									className={fieldClass}
 								/>
 								<datalist id="timetable-subjects">
-									{subjectSuggestions.map((subject) => (
+									{subjectOptions.map((subject) => (
 										<option key={subject} value={subject} />
 									))}
 								</datalist>
+								{selectedTeacher && teacherSubjects.length > 0 ? (
+									<p className="mt-1 text-xs text-muted-foreground">
+										Showing the subjects {selectedTeacher.name} teaches.
+									</p>
+								) : null}
 							</div>
 
 							<div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -554,7 +579,30 @@ function TimetableContent() {
 									<select
 										id="slot-teacher"
 										value={editing.teacherId}
-										onChange={(event) => setEditing({ ...editing, teacherId: event.target.value })}
+										onChange={(event) => {
+											const teacherId = event.target.value;
+
+											setEditing((previous) => {
+												if (!previous) return previous;
+
+												// The subject suggestions narrow to this teacher's subjects,
+												// so a subject they do not teach is cleared.
+												const teacher = teachers.find((staff) => staff.id === teacherId);
+												const taught = (teacher?.subjectsTaught || []).filter(Boolean);
+												const key = subjectKey(previous.subject);
+												const keeps =
+													!teacher ||
+													taught.length === 0 ||
+													!key ||
+													taught.some((subject) => subjectKey(subject) === key);
+
+												return {
+													...previous,
+													teacherId,
+													subject: keeps ? previous.subject : "",
+												};
+											});
+										}}
 										className={fieldClass}
 									>
 										<option value="">No teacher</option>

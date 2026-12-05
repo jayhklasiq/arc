@@ -22,6 +22,9 @@ Fill `.env.local` in before starting:
 | `MONGODB_DB` | No | Database name (default `arc`) |
 | `RESEND_API_KEY` | No | Sends sign-in emails; without it the link and code are logged in development only |
 | `MAIL_FROM` | No | Sender address; defaults to Resend's onboarding address |
+| `DEV_MAIL_USER` | No | Gmail address used by the dev email setup, which sends sign-in mail over SMTP until a domain is verified in Resend |
+| `DEV_MAIL_APP_PASSWORD` | No | Gmail App Password for `DEV_MAIL_USER` (the account password is refused) |
+| `MAIL_TRANSPORT` | No | `dev` or `resend`; unset prefers the Gmail setup when it is configured outside production |
 | `APP_ORIGIN` | No | Base URL for sign-in links; defaults to the request's origin |
 | `PLATFORM_ADMIN_EMAIL` | No | Signing in with this address creates the platform owner |
 
@@ -32,5 +35,7 @@ Open [http://localhost:3000](http://localhost:3000). Onboarding a school creates
 - Students, teachers and the timetable are imported from CSV or Excel; the import dialog lists the column order and the date and time formats it accepts.
 - A timetable import adds or updates only the slots it names; it never clears a slot or removes a record.
 - Attendance is saved in MongoDB, so every staff device marks the same records; administrators mark teachers and teachers mark the students they can see.
+- The platform owner signs in with `PLATFORM_ADMIN_EMAIL` and lands on `/platform`, which lists the schools they onboarded; each one links to its full analytics.
+- `scripts/seed-platform-admin.mjs` creates that owner account before the first sign-in, and `scripts/backfill-onboarded-by.mjs` credits schools onboarded while signed out. Both take `--dry-run`/`--verify` where noted in the file and run with `node --env-file=.env.local scripts/<name>.mjs`.
 
 `.env.local` is gitignored.

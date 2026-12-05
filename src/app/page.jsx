@@ -126,6 +126,9 @@ export default function WelcomePage() {
 				case "student":
 					router.replace("/student");
 					break;
+				case "platform-admin":
+					router.replace("/platform");
+					break;
 				default:
 					// Fallback to admin dashboard if role is unknown
 					router.replace("/admin");

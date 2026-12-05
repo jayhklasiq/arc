@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/server/auth";
+import { isMailConfigured } from "@/lib/server/mail";
 import { createTeacher, inviteTeacher, listTeachers } from "@/lib/server/teachers";
 
 export const runtime = "nodejs";
@@ -138,7 +139,7 @@ async function sendInvites(teachers, request) {
 	);
 
 	return {
-		configured: Boolean(process.env.RESEND_API_KEY),
+		configured: isMailConfigured(),
 		attempted: teachers.length,
 		sent,
 	};

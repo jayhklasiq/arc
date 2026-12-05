@@ -9,6 +9,94 @@ export const metadata = {
 	title: "Onboarded schools - Arc Education",
 };
 
+const formatDate = (value) => {
+	if (!value) return "Not recorded";
+
+	const date = new Date(value);
+
+	return Number.isNaN(date.getTime())
+		? "Not recorded"
+		: date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+};
+
+function SchoolSection({ school }) {
+	return (
+		<section aria-labelledby={`school-${school.id}`} className="border-t border-border pt-10">
+			<div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
+				<h2 id={`school-${school.id}`} className="text-2xl font-semibold tracking-tight text-foreground">
+					{school.name}
+				</h2>
+				<p className="text-sm text-muted-foreground">Onboarded {formatDate(school.createdAt)}</p>
+			</div>
+
+			<dl className="mt-6 grid grid-cols-1 gap-x-12 gap-y-4 sm:grid-cols-2">
+				<div className="flex flex-wrap justify-between gap-2">
+					<dt className="text-sm text-muted-foreground">School email domain</dt>
+					<dd className="text-sm text-foreground">@{school.emailDomain}</dd>
+				</div>
+				<div className="flex flex-wrap justify-between gap-2">
+					<dt className="text-sm text-muted-foreground">Institution ID</dt>
+					<dd className="font-mono text-xs text-foreground break-all">{school.id}</dd>
+				</div>
+			</dl>
+
+			<h3 className="mt-8 text-sm font-medium text-muted-foreground">
+				{school.admins.length === 1 ? "Administrator" : "Administrators"}
+			</h3>
+
+			{school.admins.length === 0 ? (
+				<p className="mt-2 text-sm text-foreground">No administrator on file.</p>
+			) : (
+				<div className="mt-2 space-y-4">
+					{school.admins.map((admin) => (
+						<dl
+							key={admin.id}
+							className="grid grid-cols-1 gap-x-12 gap-y-2 border-t border-border pt-4 sm:grid-cols-2"
+						>
+							<div className="flex flex-wrap justify-between gap-2">
+								<dt className="text-sm text-muted-foreground">Name</dt>
+								<dd className="text-sm font-medium text-foreground">{admin.name}</dd>
+							</div>
+							<div className="flex flex-wrap justify-between gap-2">
+								<dt className="text-sm text-muted-foreground">Phone</dt>
+								<dd className="text-sm text-foreground">{admin.phone || "Not given"}</dd>
+							</div>
+							<div className="flex flex-wrap justify-between gap-2">
+								<dt className="text-sm text-muted-foreground">School email</dt>
+								<dd className="text-sm text-foreground break-all">{admin.email}</dd>
+							</div>
+							<div className="flex flex-wrap justify-between gap-2">
+								<dt className="text-sm text-muted-foreground">Personal email</dt>
+								<dd className="text-sm text-foreground break-all">
+									{admin.personalEmail || "Not given"}
+								</dd>
+							</div>
+							<div className="flex flex-wrap justify-between gap-2">
+								<dt className="text-sm text-muted-foreground">Access</dt>
+								<dd className="text-sm text-foreground">
+									{admin.onboardingStatus === "completed"
+										? "Invited, not signed in yet"
+										: admin.onboardingStatus || "Invited"}
+								</dd>
+							</div>
+						</dl>
+					))}
+				</div>
+			)}
+
+			<p className="mt-6">
+				<Link
+					href={`/platform/analytics/${school.slug}`}
+					className="inline-flex min-h-11 items-center text-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none"
+				>
+					Full analytics
+					<span className="sr-only"> for {school.name}</span>
+				</Link>
+			</p>
+		</section>
+	);
+}
+
 export default async function PlatformPage() {
 	const user = await getSessionUser();
 
@@ -30,37 +118,26 @@ export default async function PlatformPage() {
 		failed = true;
 	}
 
-	const adminCount = schools.reduce((total, school) => total + school.admins.length, 0);
-
 	return (
-		<main className="min-h-screen bg-background py-10 px-4 sm:px-6 lg:px-8">
-			<div className="max-w-4xl mx-auto">
-				<div className="flex flex-wrap items-start justify-between gap-4">
-					<div>
-						<h1 className="text-2xl font-semibold text-foreground">Schools you onboarded</h1>
-						<p className="mt-1 text-sm text-muted-foreground">
-							Every school here was onboarded while signed in as {user.email}. Each row shows the admin that was
-							emailed access.
+		<main className="min-h-screen bg-background px-6 py-12 md:py-16">
+			<div className="mx-auto w-full max-w-6xl">
+				<div className="flex flex-wrap items-start justify-between gap-6">
+					<div className="max-w-prose">
+						<h1 className="text-3xl font-semibold tracking-tight text-foreground md:text-4xl">
+							Schools you onboarded
+						</h1>
+						<p className="mt-2 text-sm text-muted-foreground">
+							Every school here was onboarded while signed in as {user.email}. Each one shows its
+							administrator&apos;s access details and links to its records.
 						</p>
 					</div>
 					<Link
 						href="/institution-setup"
-						className="px-4 py-2 rounded-md text-sm font-medium text-primary-foreground bg-primary hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-primary"
+						className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none"
 					>
 						Onboard a school
 					</Link>
 				</div>
-
-				<dl className="mt-8 grid grid-cols-1 sm:grid-cols-2 gap-4">
-					<div className="border border-border rounded-lg p-4">
-						<dt className="text-sm text-muted-foreground">Schools</dt>
-						<dd className="mt-1 text-2xl font-semibold text-foreground">{schools.length}</dd>
-					</div>
-					<div className="border border-border rounded-lg p-4">
-						<dt className="text-sm text-muted-foreground">Admins with access</dt>
-						<dd className="mt-1 text-2xl font-semibold text-foreground">{adminCount}</dd>
-					</div>
-				</dl>
 
 				{failed && (
 					<p role="alert" className="mt-8 border-l-4 border-destructive bg-destructive/10 p-4 text-sm text-foreground">
@@ -69,64 +146,17 @@ export default async function PlatformPage() {
 				)}
 
 				{!failed && schools.length === 0 && (
-					<div className="mt-8 border border-border rounded-lg p-6">
-						<p className="text-sm text-muted-foreground">
-							No school has been onboarded by you yet. Onboard one and it appears here, with its admin&apos;s access
-							addresses.
-						</p>
-					</div>
+					<p className="mt-10 max-w-prose text-sm text-muted-foreground">
+						No school has been onboarded by you yet. Onboard one and it appears here, with its
+						admin&apos;s access addresses.
+					</p>
 				)}
 
-				<ul className="mt-8 space-y-4">
+				<div className="mt-10 space-y-12">
 					{schools.map((school) => (
-						<li key={school.id} className="border border-border rounded-lg p-6">
-							<div className="flex flex-wrap items-start justify-between gap-2">
-								<div>
-									<h2 className="text-lg font-semibold text-foreground">{school.name}</h2>
-									<p className="text-sm text-muted-foreground">
-										@{school.emailDomain} · onboarded {new Date(school.createdAt).toLocaleDateString()}
-									</p>
-								</div>
-								<p className="text-xs text-muted-foreground">Institution ID {school.id}</p>
-							</div>
-
-							{school.admins.length === 0 ? (
-								<p className="mt-4 text-sm text-muted-foreground">No administrator on file.</p>
-							) : (
-								school.admins.map((admin) => (
-									<dl key={admin.id} className="mt-4 divide-y divide-border border border-border rounded-md">
-										<div className="flex flex-wrap justify-between gap-2 px-4 py-2">
-											<dt className="text-sm text-muted-foreground">Administrator</dt>
-											<dd className="text-sm font-medium text-foreground">{admin.name}</dd>
-										</div>
-										<div className="flex flex-wrap justify-between gap-2 px-4 py-2">
-											<dt className="text-sm text-muted-foreground">Phone</dt>
-											<dd className="text-sm text-foreground">{admin.phone || "Not given"}</dd>
-										</div>
-										<div className="flex flex-wrap justify-between gap-2 px-4 py-2">
-											<dt className="text-sm text-muted-foreground">School email</dt>
-											<dd className="text-sm text-foreground break-all">{admin.email}</dd>
-										</div>
-										<div className="flex flex-wrap justify-between gap-2 px-4 py-2">
-											<dt className="text-sm text-muted-foreground">Personal email</dt>
-											<dd className="text-sm text-foreground break-all">
-												{admin.personalEmail || "Not given"}
-											</dd>
-										</div>
-										<div className="flex flex-wrap justify-between gap-2 px-4 py-2">
-											<dt className="text-sm text-muted-foreground">Access</dt>
-											<dd className="text-sm text-foreground">
-												{admin.onboardingStatus === "completed"
-													? "Invited, not signed in yet"
-													: admin.onboardingStatus || "Invited"}
-											</dd>
-										</div>
-									</dl>
-								))
-							)}
-						</li>
+						<SchoolSection key={school.id} school={school} />
 					))}
-				</ul>
+				</div>
 			</div>
 		</main>
 	);

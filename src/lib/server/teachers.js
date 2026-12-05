@@ -3,7 +3,7 @@ import { canonicalClass, classAliases } from "@/lib/classes";
 import { toIsoDate } from "@/lib/validation/dates";
 import { validateTeacherPayload } from "@/lib/validation/teacher";
 import { requestSignIn } from "./auth";
-import { sendSignInEmail } from "./mail";
+import { isMailConfigured, sendSignInEmail } from "./mail";
 import { ensureIndexes, getDb } from "./store";
 
 const DUPLICATE_KEY = 11000;
@@ -296,7 +296,7 @@ export async function inviteTeacher(teacher, origin) {
 	const access = {
 		recipients,
 		delivered: false,
-		configured: Boolean(process.env.RESEND_API_KEY),
+		configured: isMailConfigured(),
 	};
 
 	if (recipients.length === 0) {

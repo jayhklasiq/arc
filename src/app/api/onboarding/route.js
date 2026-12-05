@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { validateOnboardingPayload } from "@/lib/validation/onboarding";
 import { listInstitutions, onboardSchool } from "@/lib/server/onboarding";
 import { getSessionUser, requestSignIn } from "@/lib/server/auth";
-import { sendSignInEmail } from "@/lib/server/mail";
+import { isMailConfigured, sendSignInEmail } from "@/lib/server/mail";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -81,7 +81,7 @@ async function inviteAdmin(request, result) {
 			delivered: false,
 		})),
 		delivered: false,
-		configured: Boolean(process.env.RESEND_API_KEY),
+		configured: isMailConfigured(),
 	};
 
 	try {

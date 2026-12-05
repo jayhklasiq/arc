@@ -29,26 +29,42 @@ function AttendanceContent() {
 	const [statuses, setStatuses] = useState({}); // id -> present|absent|late
 	const [isLoading, setIsLoading] = useState(true);
 	const [isSaving, setIsSaving] = useState(false);
+	// "loading" | "ready" | "error" — Save stays off until the selected date loads.
+	const [statusesState, setStatusesState] = useState("loading");
+	const [statusesError, setStatusesError] = useState("");
+	const [reloadCount, setReloadCount] = useState(0);
+	// "loading" | "ready" | "error" — an empty list must never pass for a day
+	// where nobody is enrolled, so marking stays off until this loads.
+	const [peopleState, setPeopleState] = useState("loading");
+	const [peopleError, setPeopleError] = useState("");
+	const [peopleReloadCount, setPeopleReloadCount] = useState(0);
 
 	// Load the people this role marks: teachers for an admin, students for a teacher.
 	useEffect(() => {
 		let cancelled = false;
 
 		async function loadPeople() {
+			const list = isAdmin ? "teachers" : "students";
 			setIsLoading(true);
+			setPeopleState("loading");
+			setPeopleError("");
 
 			try {
-				const list = isAdmin ? "teachers" : "students";
 				const res = await fetch(`/api/${list}`, { cache: "no-store" });
 				const data = await res.json().catch(() => ({}));
 
 				if (!res.ok) throw new Error(data.message || `Could not load ${list}.`);
 
-				if (!cancelled) setPeople(Array.isArray(data[list]) ? data[list] : []);
+				if (cancelled) return;
+				setPeople(Array.isArray(data[list]) ? data[list] : []);
+				setPeopleState("ready");
 			} catch (error) {
 				console.error("Could not load the attendance list:", error);
 
-				if (!cancelled) setPeople([]);
+				if (cancelled) return;
+				setPeople([]);
+				setPeopleError(error.message || `Could not load ${list}.`);
+				setPeopleState("error");
 			} finally {
 				if (!cancelled) setIsLoading(false);
 			}
@@ -59,26 +75,35 @@ function AttendanceContent() {
 		return () => {
 			cancelled = true;
 		};
-	}, [isAdmin, isTeacher]);
+	}, [isAdmin, isTeacher, peopleReloadCount]);
 
-	// Load the statuses already recorded for the selected date.
+	// Load the statuses already recorded for the selected date. Until they arrive
+	// the table is not trustworthy, so marking and saving stay disabled.
 	useEffect(() => {
 		let cancelled = false;
 
 		async function loadStatuses() {
+			setStatusesState("loading");
+			setStatusesError("");
+
 			try {
 				const res = await fetch(`/api/attendance?date=${encodeURIComponent(date)}`, {
 					cache: "no-store",
 				});
 				const data = await res.json().catch(() => ({}));
 
-				if (!res.ok) throw new Error(data.message || "Could not load attendance.");
+				if (!res.ok) throw new Error(data.message || "The server did not return this date's records.");
 
-				if (!cancelled) setStatuses(data.records || {});
+				if (cancelled) return;
+				setStatuses(data.records || {});
+				setStatusesState("ready");
 			} catch (error) {
 				console.error("Could not load attendance:", error);
 
-				if (!cancelled) setStatuses({});
+				if (cancelled) return;
+				setStatuses({});
+				setStatusesError(error.message || "The server did not return this date's records.");
+				setStatusesState("error");
 			}
 		}
 
@@ -87,7 +112,12 @@ function AttendanceContent() {
 		return () => {
 			cancelled = true;
 		};
-	}, [date, isAdmin, isTeacher]);
+	}, [date, isAdmin, isTeacher, reloadCount]);
+
+	const statusesReady = statusesState === "ready";
+	const peopleReady = peopleState === "ready";
+	const markingReady = statusesReady && peopleReady;
+	const canSave = markingReady && !isSaving && people.length > 0;
 
 	const totals = useMemo(() => {
 		const total = people.length;
@@ -114,12 +144,16 @@ function AttendanceContent() {
 	}, [people, statuses]);
 
 	const setAll = (value) => {
+		if (!markingReady) return;
+
 		const next = {};
 		for (const p of people) next[p.id] = value;
 		setStatuses(next);
 	};
 
 	const handleSave = async () => {
+		if (!markingReady) return;
+
 		setIsSaving(true);
 
 		try {
@@ -154,6 +188,46 @@ function AttendanceContent() {
 					</div>
 				</div>
 
+				{peopleState === "error" && (
+					<div role="alert" className="mb-6 rounded-lg border border-[#b42318]/40 bg-white p-4">
+						<p className="text-sm font-medium text-[#b42318]">
+							Could not load the {isAdmin ? "teacher" : "student"} list.
+						</p>
+						<p className="mt-1 text-sm text-gray-700">
+							{peopleError} Without this list there is no one to mark, so marking and saving are turned off until it loads.
+						</p>
+						<button
+							type="button"
+							onClick={() => setPeopleReloadCount((count) => count + 1)}
+							className="mt-3 min-h-11 px-4 py-2 rounded-md border border-gray-300 text-sm font-medium text-gray-900 hover:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#037764]"
+						>
+							Try again
+						</button>
+					</div>
+				)}
+
+				{statusesState === "error" && (
+					<div role="alert" className="mb-6 rounded-lg border border-[#b42318]/40 bg-white p-4">
+						<p className="text-sm font-medium text-[#b42318]">Could not load attendance for {date}.</p>
+						<p className="mt-1 text-sm text-gray-700">
+							{statusesError} Records may already exist for this date, so marking and saving are turned off until they load.
+						</p>
+						<button
+							type="button"
+							onClick={() => setReloadCount((count) => count + 1)}
+							className="mt-3 min-h-11 px-4 py-2 rounded-md border border-gray-300 text-sm font-medium text-gray-900 hover:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#037764]"
+						>
+							Try again
+						</button>
+					</div>
+				)}
+
+				{statusesState === "loading" && (
+					<p role="status" className="mb-6 text-sm text-gray-600">
+						Loading saved attendance for {date}…
+					</p>
+				)}
+
 				<div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
 					<div className="bg-white rounded-lg shadow-sm border border-gray-200 p-4">
 						<p className="text-sm text-gray-600">Total</p>
@@ -172,17 +246,17 @@ function AttendanceContent() {
 				<div className="bg-white rounded-lg shadow-sm border border-gray-200">
 					<div className="flex items-center justify-between px-4 py-3 border-b border-gray-200">
 						<div className="flex gap-2">
-							<button onClick={() => setAll("present")} className="px-3 py-2 bg-green-600 text-white rounded-md text-sm hover:bg-green-700">
+							<button onClick={() => setAll("present")} disabled={!markingReady} className="px-3 py-2 bg-green-600 text-white rounded-md text-sm hover:bg-green-700 disabled:opacity-60 disabled:cursor-not-allowed">
 								Mark all Present
 							</button>
-							<button onClick={() => setAll("absent")} className="px-3 py-2 bg-red-600 text-white rounded-md text-sm hover:bg-red-700">
+							<button onClick={() => setAll("absent")} disabled={!markingReady} className="px-3 py-2 bg-red-600 text-white rounded-md text-sm hover:bg-red-700 disabled:opacity-60 disabled:cursor-not-allowed">
 								Mark all Absent
 							</button>
-							<button onClick={() => setAll("late")} className="px-3 py-2 bg-yellow-500 text-white rounded-md text-sm hover:bg-yellow-600">
+							<button onClick={() => setAll("late")} disabled={!markingReady} className="px-3 py-2 bg-yellow-500 text-white rounded-md text-sm hover:bg-yellow-600 disabled:opacity-60 disabled:cursor-not-allowed">
 								Mark all Late
 							</button>
 						</div>
-						<button onClick={handleSave} disabled={isSaving} className="px-4 py-2 bg-[#037764] text-white rounded-md text-sm hover:bg-[#025a4a] disabled:opacity-60 disabled:cursor-not-allowed">
+						<button onClick={handleSave} disabled={!canSave} className="px-4 py-2 bg-[#037764] text-white rounded-md text-sm hover:bg-[#025a4a] disabled:opacity-60 disabled:cursor-not-allowed">
 							{isSaving ? "Saving…" : "Save"}
 						</button>
 					</div>
@@ -206,13 +280,13 @@ function AttendanceContent() {
 											</td>
 											<td className="px-6 py-3 whitespace-nowrap">
 												<div className="flex items-center gap-2">
-													<button onClick={() => setStatuses((s) => ({ ...s, [p.id]: "present" }))} className={`px-3 py-1 rounded-md text-xs ${current === "present" ? "bg-green-600 text-white" : "bg-green-50 text-green-700 hover:bg-green-100"}`}>
+													<button onClick={() => setStatuses((s) => ({ ...s, [p.id]: "present" }))} disabled={!markingReady} className={`px-3 py-1 rounded-md text-xs disabled:opacity-60 disabled:cursor-not-allowed ${current === "present" ? "bg-green-600 text-white" : "bg-green-50 text-green-700 hover:bg-green-100"}`}>
 														Present
 													</button>
-													<button onClick={() => setStatuses((s) => ({ ...s, [p.id]: "absent" }))} className={`px-3 py-1 rounded-md text-xs ${current === "absent" ? "bg-red-600 text-white" : "bg-red-50 text-red-700 hover:bg-red-100"}`}>
+													<button onClick={() => setStatuses((s) => ({ ...s, [p.id]: "absent" }))} disabled={!markingReady} className={`px-3 py-1 rounded-md text-xs disabled:opacity-60 disabled:cursor-not-allowed ${current === "absent" ? "bg-red-600 text-white" : "bg-red-50 text-red-700 hover:bg-red-100"}`}>
 														Absent
 													</button>
-													<button onClick={() => setStatuses((s) => ({ ...s, [p.id]: "late" }))} className={`px-3 py-1 rounded-md text-xs ${current === "late" ? "bg-yellow-500 text-white" : "bg-yellow-50 text-yellow-700 hover:bg-yellow-100"}`}>
+													<button onClick={() => setStatuses((s) => ({ ...s, [p.id]: "late" }))} disabled={!markingReady} className={`px-3 py-1 rounded-md text-xs disabled:opacity-60 disabled:cursor-not-allowed ${current === "late" ? "bg-yellow-500 text-white" : "bg-yellow-50 text-yellow-700 hover:bg-yellow-100"}`}>
 														Late
 													</button>
 												</div>

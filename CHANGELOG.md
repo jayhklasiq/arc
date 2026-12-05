@@ -23,6 +23,7 @@ Sign-in is now passwordless and server-verified.
 - `PLATFORM_ADMIN_EMAIL` creates the `platform-admin` account the first time that address signs in; that account has no school and lands on `/platform`.
 - Rewrote `src/contexts/AuthContext.jsx` to read the signed-in user from `GET /api/auth/session` (no more role in `localStorage`) and to expose the teacher's class and subjects for visibility rules.
 - `src/lib/server/mail.js` sends through Resend (`RESEND_API_KEY`, `MAIL_FROM`); without a key it logs the link and code in development only, never in production.
+- Added `src/lib/server/mail-dev.js`, the dev email setup: the same sign-in email sent through a personal Gmail account over SMTP (`DEV_MAIL_USER`, `DEV_MAIL_APP_PASSWORD`) so codes reach real inboxes before a domain is verified in Resend. It adds no dependency (Node's TLS module), `MAIL_TRANSPORT` chooses the transport, and Resend stays the default in production.
 
 ## 2. Persistence
 
@@ -41,6 +42,8 @@ The JSON file store was replaced with MongoDB Atlas.
 - Added `src/lib/validation/demo.js` and `POST /api/demo-requests` (`src/app/api/demo-requests/route.js`): validates and stores booking requests in `demoRequests`.
 - Rewrote the landing page (`src/app/page.jsx`) as a public marketing page — product sections and a working "Book a demo" form that posts to `/api/demo-requests`; the header now links to `/#book-demo`.
 - Added `src/lib/server/platform.js` and `src/app/platform/page.jsx`: a platform admin sees the schools they onboarded, with each school's administrators. Non-platform accounts are redirected to their own dashboard, and the header menu shows "Onboarded schools" for platform admins.
+- Added `src/app/platform/analytics/[school]/page.jsx` and `schoolAnalytics()` in `src/lib/server/platform.js`: one of the platform admin's schools by URL slug (a school they did not onboard is a 404), showing students by canonical class with active/former counts and average class size, staff totals, timetable coverage (lessons, classes, subjects, slots without a teacher), this month's teacher and student attendance rate with the number of marked days, and syllabi, lesson notes and approved notes on file. Each collection is read in one aggregation, and a read failure shows a retry message instead of a broken page.
+- Added `scripts/seed-platform-admin.mjs` (creates or updates the `PLATFORM_ADMIN_EMAIL` owner as a `platform-admin` with no school, never touching a school account, with a `--verify` mode) and `scripts/backfill-onboarded-by.mjs` (credits schools recorded with no on-boarder to the platform owner, with `--dry-run`, and never reassigns a school that already names one).
 
 ## 4. Teachers and classroom appointments
 
@@ -97,6 +100,7 @@ The JSON file store was replaced with MongoDB Atlas.
 - Added `GET/PUT /api/timetables`: GET returns the slots the viewer may see; PUT saves one slot, clears a slot when no subject is sent, or imports an `entries` array. Enforced server-side: admin only (403), 422 for invalid rows, 409 for conflicts.
 - Added `src/app/timetable/page.jsx` (630 lines): class selector, Monday–Friday grid with break and lunch rows, a slot editor dialog, an administrator-only "Import timetable" button and the shared import modal, plus an empty state for teachers with no slots.
 - The lesson editor's teacher list now only offers staff who teach the selected subject; changing the subject clears a teacher who does not teach it, and an empty-subject hint explains that the lesson can be saved and the teacher set later.
+- Picking the teacher now narrows the subject suggestions to the subjects that teacher offers, and clears a subject they do not teach, so the two fields agree whichever is chosen first.
 - Added `src/components/AppointClassroomModal.jsx` and the classroom appointment route so the class a teacher owns on the timetable (and for students and lesson notes) comes from one appointment.
 
 ## 9. Attendance
@@ -107,6 +111,8 @@ The JSON file store was replaced with MongoDB Atlas.
 - Attendance moved from `localStorage` to MongoDB: administrators mark teachers and read the whole school's history, teachers mark only the students they may see and read only their own record, and a student reads only their own record. Staff on different devices now share one set of records, so analytics counts every device's marks.
 - Updated `src/app/attendance/page.jsx` to load and save through the API; the marking screen itself is unchanged, and Save now reports a failed request instead of only confirming success.
 - The page is wrapped in the sidebar shell and shows explicit "Mark Teachers' Attendance" / "Mark Students' Attendance" copy.
+- The marking screen now waits for a date's saved records and the people list before it allows marking or saving, and offers Try again on either failure: an empty list or an unloaded date no longer looks like a day where nobody is enrolled and cannot overwrite saved records. Statuses are disabled while a save is in flight.
+- Attendance rates are now the average of every marked day in the current month (each day's present and late against the active headcount, capped at 100%), on the admin dashboard and on the platform analytics page. The dashboard shows how many days the average covers instead of only saying "This month average".
 
 ## 10. Analytics
 

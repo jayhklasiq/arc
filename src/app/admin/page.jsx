@@ -11,7 +11,9 @@ function AdminDashboard() {
 	const { user, loading } = useAuth();
 	const router = useRouter();
 	const [teacherPct, setTeacherPct] = useState(0);
+	const [teacherDays, setTeacherDays] = useState(0);
 	const [studentPct, setStudentPct] = useState(0);
+	const [studentDays, setStudentDays] = useState(0);
 	const [totalStudents, setTotalStudents] = useState(0);
 	const [totalTeachers, setTotalTeachers] = useState(0);
 	const [activeStudents, setActiveStudents] = useState(0);
@@ -34,7 +36,9 @@ function AdminDashboard() {
 
 		const clear = () => {
 			setTeacherPct(0);
+			setTeacherDays(0);
 			setStudentPct(0);
+			setStudentDays(0);
 			setTotalStudents(0);
 			setTotalTeachers(0);
 			setActiveStudents(0);
@@ -63,12 +67,32 @@ function AdminDashboard() {
 				const activeTeachersCount = teachers.filter((teacher) => teacher.employmentStatus === "active").length;
 				const activeStudentsCount = students.filter((student) => student.studentStatus === "active").length;
 
-				const latest = (bucket) => Object.keys(bucket || {}).sort().pop();
-				const presentOn = (bucket, date) =>
-					Object.values((bucket || {})[date] || {}).filter((status) => status === "present" || status === "late").length;
+				// "This month average" is every marked day of the current month:
+				// that day's present staff over the active headcount, averaged
+				// across the days that were marked at all.
+				const now = new Date();
+				const thisMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
 
-				const teacherPresent = presentOn(records?.teachers, latest(records?.teachers));
-				const studentPresent = presentOn(records?.students, latest(records?.students));
+				const monthRate = (bucket, activeCount) => {
+					const days = Object.entries(bucket || {}).filter(
+						([date, day]) => date.startsWith(thisMonth) && Object.values(day || {}).length > 0
+					);
+
+					if (!activeCount || days.length === 0) return { pct: 0, days: 0 };
+
+					const total = days.reduce((sum, [, day]) => {
+						const present = Object.values(day || {}).filter(
+							(status) => status === "present" || status === "late"
+						).length;
+
+						return sum + Math.min(1, present / activeCount);
+					}, 0);
+
+					return { pct: Math.round((total / days.length) * 100), days: days.length };
+				};
+
+				const teacherMonth = monthRate(records?.teachers, activeTeachersCount);
+				const studentMonth = monthRate(records?.students, activeStudentsCount);
 
 				if (cancelled) return;
 
@@ -76,16 +100,10 @@ function AdminDashboard() {
 				setTotalStudents(students.length);
 				setActiveTeachers(activeTeachersCount);
 				setActiveStudents(activeStudentsCount);
-				setTeacherPct(
-					activeTeachersCount
-						? Math.min(100, Math.round((teacherPresent / activeTeachersCount) * 100))
-						: 0
-				);
-				setStudentPct(
-					activeStudentsCount
-						? Math.min(100, Math.round((studentPresent / activeStudentsCount) * 100))
-						: 0
-				);
+				setTeacherPct(teacherMonth.pct);
+				setTeacherDays(teacherMonth.days);
+				setStudentPct(studentMonth.pct);
+				setStudentDays(studentMonth.days);
 			} catch (error) {
 				console.error("Could not load the dashboard:", error);
 
@@ -134,13 +152,13 @@ function AdminDashboard() {
 								<svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
 									<path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
 								</svg>
-								<span>Teachers present: {teacherPct}%</span>
+								<span>Teachers this month: {teacherPct}%</span>
 							</span>
 							<span className="flex items-center space-x-2">
 								<svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
 									<path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197m13.5-9a2.5 2.5 0 11-5 0 2.5 2.5 0 015 0z" />
 								</svg>
-								<span>Students present: {studentPct}%</span>
+								<span>Students this month: {studentPct}%</span>
 							</span>
 						</div>
 					</div>
@@ -175,7 +193,11 @@ function AdminDashboard() {
 								<div className="flex items-center justify-between p-3 bg-[#037764]/10 rounded-lg">
 									<div>
 										<p className="font-medium text-gray-900">Teacher Attendance</p>
-										<p className="text-sm text-gray-600">This month average</p>
+										<p className="text-sm text-gray-600">
+											{teacherDays > 0
+												? `Average of ${teacherDays} marked ${teacherDays === 1 ? "day" : "days"} this month`
+												: "No marked days this month yet"}
+										</p>
 									</div>
 									<span className="text-2xl font-bold text-[#037764]">{teacherPct}%</span>
 								</div>
@@ -183,7 +205,11 @@ function AdminDashboard() {
 								<div className="flex items-center justify-between p-3 bg-green-50 rounded-lg">
 									<div>
 										<p className="font-medium text-gray-900">Student Attendance</p>
-										<p className="text-sm text-gray-600">This month average</p>
+										<p className="text-sm text-gray-600">
+											{studentDays > 0
+												? `Average of ${studentDays} marked ${studentDays === 1 ? "day" : "days"} this month`
+												: "No marked days this month yet"}
+										</p>
 									</div>
 									<span className="text-2xl font-bold text-green-600">{studentPct}%</span>
 								</div>
