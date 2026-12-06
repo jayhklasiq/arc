@@ -2,11 +2,33 @@ import { NextResponse } from "next/server";
 import { validateDemoRequest } from "@/lib/validation/demo";
 import { getDb } from "@/lib/server/store";
 import { sendDemoRequestEmail } from "@/lib/server/mail";
+import { clientKey, consume } from "@/lib/server/throttle";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+// The form is public and has no session, so the inbox it feeds is exposed to
+// anyone who finds the endpoint. One visitor gets a handful of tries; everyone
+// together is capped far below what the owner would ever receive by hand.
+const PER_CLIENT = { limit: 5, windowMs: 10 * 60 * 1000 };
+const OVERALL = { limit: 30, windowMs: 60 * 60 * 1000 };
+
 export async function POST(request) {
+	// Checked before the body is parsed or stored, so a flood costs nothing but
+	// a counter increment and never reaches the inbox.
+	const perClient = consume({ key: `demo:${clientKey(request)}`, ...PER_CLIENT });
+	const overall = consume({ key: "demo:all", ...OVERALL });
+
+	if (!perClient.allowed || !overall.allowed) {
+		return NextResponse.json(
+			{ message: "Too many demo requests from here. Please try again in a few minutes." },
+			{
+				status: 429,
+				headers: { "Retry-After": String(Math.max(perClient.retryAfter, overall.retryAfter)) },
+			}
+		);
+	}
+
 	let payload;
 
 	try {
