@@ -154,6 +154,68 @@ export function signInEmailHtml({ name, link, code }) {
 </html>`;
 }
 
+const detailRow = (label, value) => `<tr>
+											<td style="padding:5px 20px 5px 0;font-family:${SANS};font-size:13px;line-height:20px;color:${COLOR.mutedForeground};vertical-align:top;white-space:nowrap;">${escape(label)}</td>
+											<td style="padding:5px 0;font-family:${SANS};font-size:14px;line-height:20px;color:${COLOR.foreground};">${escape(value || "—")}</td>
+										</tr>`;
+
+/** The landing-page booking form, as the inbox version of the same request. */
+export function demoRequestEmailHtml({ values, createdAt, requestId }) {
+	const rows = [
+		detailRow("School", values.schoolName),
+		detailRow("Name", values.fullName),
+		detailRow("Email", values.email),
+		detailRow("Phone", values.phone),
+		detailRow("Preferred time", values.preferredTime),
+		detailRow("Notes", values.notes),
+		detailRow("Received", new Date(createdAt).toUTCString()),
+		detailRow("Request id", requestId),
+	].join("\n");
+
+	return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="light" />
+<title>New demo request</title>
+</head>
+<body style="margin:0;padding:0;background-color:${COLOR.muted};">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:${COLOR.muted};">
+	<tr>
+		<td align="center" style="padding:32px 16px;">
+			<table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px;background-color:${COLOR.background};border:1px solid ${COLOR.border};border-radius:12px;">
+				<tr>
+					<td style="padding:24px 28px 18px;border-bottom:1px solid ${COLOR.border};">
+						<table role="presentation" cellpadding="0" cellspacing="0" border="0">
+							<tr>
+								<td style="width:8px;height:8px;background-color:${COLOR.primary};border-radius:4px;font-size:0;line-height:0;">&nbsp;</td>
+								<td style="padding-left:8px;font-family:${SANS};font-size:15px;font-weight:600;color:${COLOR.primary};">Arc Education</td>
+							</tr>
+						</table>
+					</td>
+				</tr>
+				<tr>
+					<td style="padding:24px 28px 8px;">
+						<h1 style="margin:0 0 10px;font-family:${SANS};font-size:20px;line-height:28px;font-weight:600;color:${COLOR.foreground};">New demo request</h1>
+						<p style="margin:0;font-family:${SANS};font-size:14px;line-height:22px;color:${COLOR.mutedForeground};">${escape(values.fullName)} from ${escape(values.schoolName)} asked for a walkthrough. Reply to ${escape(values.email)} to confirm a time.</p>
+					</td>
+				</tr>
+				<tr>
+					<td style="padding:16px 28px 26px;">
+						<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="width:100%;">
+							${rows}
+						</table>
+					</td>
+				</tr>
+			</table>
+		</td>
+	</tr>
+</table>
+</body>
+</html>`;
+}
+
 /**
  * Sends one email. Never throws: the caller reports what happened instead of
  * failing onboarding because a provider is down.
@@ -203,6 +265,51 @@ export async function sendEmail({ to, subject, text, html }) {
 		console.error(`Email to ${to} failed: ${error.message}`);
 		return { delivered: false, reason: "network-error" };
 	}
+}
+
+/**
+ * Where landing-page bookings are delivered: DEMO_REQUEST_EMAIL, or the
+ * platform owner's address when it is unset.
+ */
+export function demoRequestRecipient() {
+	return (process.env.DEMO_REQUEST_EMAIL || process.env.PLATFORM_ADMIN_EMAIL || "").trim();
+}
+
+/**
+ * Emails one booking to the team. The request is already stored by the time this
+ * runs, so a failure is reported rather than thrown: the visitor still sees
+ * their confirmation, and the record is not lost.
+ */
+export async function sendDemoRequestEmail({ values, createdAt, requestId }) {
+	const to = demoRequestRecipient();
+
+	if (!to) {
+		console.warn(
+			`[mail:dev] DEMO_REQUEST_EMAIL and PLATFORM_ADMIN_EMAIL are both unset, so the demo request from ${values.schoolName} was saved without an email.`
+		);
+		return { delivered: false, reason: "not-configured" };
+	}
+
+	const text = [
+		"New demo request",
+		"",
+		`School: ${values.schoolName}`,
+		`Name: ${values.fullName}`,
+		`Email: ${values.email}`,
+		`Phone: ${values.phone}`,
+		`Preferred time: ${values.preferredTime || "—"}`,
+		`Notes: ${values.notes || "—"}`,
+		"",
+		`Received: ${new Date(createdAt).toUTCString()}`,
+		`Request id: ${requestId}`,
+	].join("\n");
+
+	return sendEmail({
+		to,
+		subject: `Demo request: ${values.schoolName}`,
+		text,
+		html: demoRequestEmailHtml({ values, createdAt, requestId }),
+	});
 }
 
 /**

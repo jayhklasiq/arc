@@ -27,6 +27,7 @@ Fill `.env.local` in before starting:
 | `MAIL_TRANSPORT` | No | `dev` or `resend`; unset prefers the Gmail setup when it is configured outside production |
 | `APP_ORIGIN` | No | Base URL for sign-in links; defaults to the request's origin |
 | `PLATFORM_ADMIN_EMAIL` | No | Signing in with this address creates the platform owner |
+| `DEMO_REQUEST_EMAIL` | No | Inbox for landing-page demo requests; defaults to `PLATFORM_ADMIN_EMAIL` |
 
 Open [http://localhost:3000](http://localhost:3000). Onboarding a school creates its first administrator. If your machine cannot resolve `mongodb+srv` records, list the shard hosts directly in `MONGODB_URI`.
 
